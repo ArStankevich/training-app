@@ -42,7 +42,7 @@ export function buildRig(gltf) {
   const mcp = FINGERS.reduce((v, f) => v.add(P(f + '_01_l')), new V3()).multiplyScalar(0.25).sub(P('hand_l'));
   const dim = {
     real: true, pelvisY: P('pelvis').y, hip: sub('thigh_l', 'pelvis').toArray(), thigh: len('thigh_l', 'calf_l'), shin: len('calf_l', 'foot_l'), sole: P('foot_l').y,
-    upperArm: len('upperarm_l', 'lowerarm_l'), forearm: len('lowerarm_l', 'hand_l'), shoulderY: P('upperarm_l').y - P('pelvis').y, shoulderX: P('upperarm_l').x,
+    upperArm: len('upperarm_l', 'lowerarm_l'), forearm: len('lowerarm_l', 'hand_l'), shoulderY: P('upperarm_l').y - P('pelvis').y, shoulderX: P('upperarm_l').x, shoulderZ: P('upperarm_l').z - P('pelvis').z,
     grip: [mcp.x - 0.030, mcp.y + 0.012, mcp.z],      // центр хвата: у основания пальцев, со стороны ладони (левая рука)
     back: 0.118, seat: 0.116, thighTop: 0.055,        // до подушек тренажёров: спина за линией таза, сиденье под тазом, валик над бедром
   };

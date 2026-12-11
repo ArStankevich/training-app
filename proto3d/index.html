@@ -30,6 +30,11 @@ body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system
 #lod{position:absolute;right:8px;top:calc(66px + env(safe-area-inset-top));font:600 12px system-ui,sans-serif;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--card) 82%,transparent);color:var(--ink);padding:6px 10px;min-height:32px;cursor:pointer}
 #lod[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .seg.d4 button{font-size:13px;padding:6px 2px}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 28px),transparent)}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;font:600 14px system-ui,sans-serif;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--ink);padding:6px 14px;min-height:44px;cursor:pointer;white-space:nowrap}
+.chips button:last-child{margin-right:16px}
+.chips button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 [hidden]{display:none!important}
 noscript,#err{padding:16px}
 </style>
@@ -41,7 +46,7 @@ noscript,#err{padding:16px}
   <div id="loading" role="status" hidden>Загрузка модели…</div>
   <div id="credits" hidden>Модель: MakeHuman, Z-Anatomy, BodyParts3D · <a href="./assets/CREDITS.md">лицензии</a></div></div>
 <div id="panel">
-  <div class="seg" role="group" aria-label="Упражнение"><button data-ex="lp">Жим ногами</button><button data-ex="pd">Тяга верхнего блока</button></div>
+  <div id="exs" class="chips" role="group" aria-label="Упражнение"></div>
   <div class="seg d4" role="group" aria-label="Детализация"><button data-detail="muscle">Мышцы</button><button data-detail="real">Реалистичный</button><button data-detail="hi">Детальный</button><button data-detail="lo">Простой</button></div>
   <div class="row">
     <div class="seg" role="group" aria-label="Ракурс"><button data-view="side">Сбоку</button><button data-view="front">Спереди</button><button data-view="top">Сверху</button></div>
