@@ -1,5 +1,5 @@
 (()=>{
-const VERSION="1.1.1";
+const VERSION="1.2.0";
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=n=>(n===""||n==null)?"":String(Math.round(Number(n)*100)/100).replace(".",",");
@@ -30,7 +30,8 @@ const keepDraft=()=>LS.set("t.draft",draft);
 /* ---------- plan helpers ---------- */
 const days=()=>plan.days||DEF.days;
 const sorted=()=>[...sessions].sort((a,b)=>(b.ts||0)-(a.ts||0));
-const nextDay=()=>{const s=sorted()[0];if(!s)return(plan.next&&plan.next.day)||"A";return s.day==="A"?"B":"A"};
+const isAB=s=>s.day==="A"||s.day==="B";   // отдельные прогулки (kind:"cardio") в чередование A/B не входят
+const nextDay=()=>{const s=sorted().find(isAB);if(!s)return(plan.next&&plan.next.day)||"A";return s.day==="A"?"B":"A"};
 const startMon=()=>sessions.length?mon(pd(sessions.map(s=>s.date).sort()[0])):mon(new Date());
 const weekOf=d=>Math.floor((mon(d)-startMon())/6048e5+.01)+1;
 const curWeek=()=>weekOf(new Date());
@@ -57,7 +58,7 @@ function advice(e,alt){
 }
 
 /* ---------- draft ---------- */
-function dr(){const k=day||nextDay();draft[k]=draft[k]||{sets:{},alt:{},cardio:{},feel:{},note:""};return draft[k]}
+function dr(){const k=day||nextDay();draft[k]=draft[k]||{sets:{},alt:{},cardio:{},feel:{},note:""};const d=draft[k];d.skip=d.skip||{};d.busy=d.busy||{};return d}
 function rowVal(e,j,a){
   const d=dr(),arr=d.sets[e.id]||[];if(arr[j])return arr[j];
   const prev=j>0?rowVal(e,j-1,a):null;return{w:prev&&prev.w!==""?prev.w:(a.w===""?"":a.w),r:e.hi};
@@ -67,43 +68,80 @@ function setRow(e,j,patch,a){const d=dr();d.sets[e.id]=d.sets[e.id]||[];const cu
 /* ---------- header ---------- */
 function cardioWeek(){const m=mon(new Date()).getTime();return sessions.filter(s=>s.cardio&&mon(pd(s.date)).getTime()===m).reduce((a,s)=>a+num(s.cardio.min),0)}
 function renderHeader(){
-  const w=curWeek(),cm=cardioWeek(),goal=plan.cardioWeek||150,wk=sessions.filter(s=>weekOf(pd(s.date))===w).length;
+  const w=curWeek(),cm=cardioWeek(),goal=plan.cardioWeek||150,wk=sessions.filter(s=>isAB(s)&&weekOf(pd(s.date))===w).length;
   const ph=phase(w)[0];$("#hsub").textContent=`${ph.startsWith("Неделя")?ph:"Неделя "+w+" · "+ph} · тренировок ${wk} · кардио ${cm} из ${goal} мин`;
   $("#cbar").style.width=Math.min(100,cm/goal*100)+"%";
   const p=$("#pill");p.classList.toggle("err",sync.err);p.classList.toggle("wait",!sync.err&&queue.length>0);
   p.textContent=sync.busy?"Синхронизация…":sync.err?"Ошибка синхр.":queue.length?`Не отправлено: ${queue.length}`:cfg.token?"Синхронизировано":"Без синхронизации";
 }
 
-/* ---------- workout ---------- */
+/* ---------- workout: пошагово ---------- */
+/* шаги: разминка → упражнения (порядок можно менять: «занят — позже») → кардио → итог */
+const doneN=id=>(dr().sets[id]||[]).filter(x=>x&&x.done).length;
+function exOrder(){const d=dr(),ids=days()[day].ex.map(e=>e.id);const o=(d.order||[]).filter(k=>ids.includes(k));for(const k of ids)if(!o.includes(k))o.push(k);return o}
+const stepKeys=()=>["warm",...exOrder(),"cardio","end"];
+function stDone(k){const d=dr();if(k==="warm")return!!d.warmed;if(k==="cardio")return num((d.cardio||{}).min)>0;if(k==="end")return false;const e=exById(k);return!!e&&doneN(k)>=setsFor(e)}
+function curStep(){const d=dr(),K=stepKeys();if(d.cur&&K.includes(d.cur))return d.cur;
+  if(!d.warmed&&!K.some(k=>k!=="warm"&&stDone(k)))return"warm";return K.find(k=>k!=="warm"&&!stDone(k)&&!d.skip[k])||"end"}
+const setCur=k=>{dr().cur=k;keepDraft()};
+/* следующий шаг после from: несделанные упражнения дальше по списку, потом пропущенные по пути назад, потом кардио, потом итог */
+function nextFrom(from){const d=dr(),O=exOrder(),todo=k=>k!==from&&!stDone(k)&&!d.skip[k];
+  if(from==="cardio"||from==="end")return"end";const i=O.indexOf(from);
+  return O.slice(i+1).find(todo)||O.slice(0,Math.max(0,i)).find(todo)||(from!=="cardio"&&!stDone("cardio")?"cardio":"end")}
+const goNext=(from=curStep())=>setCur(nextFrom(from));
+let walkOpen=false;
+function exCard(e,i){
+  const alt=useAlt(e),id=alt?e.alt:e.id,a=advice(e,alt),ns=setsFor(e),rr=e.lo===e.hi?e.lo:e.lo+"–"+e.hi,isOpen=open.has(e.id),d=dr(),sk=d.skip[e.id];
+  let rows="";
+  for(let j=0;j<ns;j++){const v=rowVal(e,j,a);
+    rows+=`<div class="set${v.done?" done":""}" data-row="${e.id}:${j}"><span class="i">${j+1}</span>
+    ${e.step?`<div><div class="stp"><button data-act="dec" data-f="w" aria-label="Меньше вес">−</button><input data-f="w" inputmode="decimal" value="${esc(fmt(v.w))}" placeholder="кг" aria-label="Вес, подход ${j+1}"><button data-act="inc" data-f="w" aria-label="Больше вес">+</button></div><div class="unit">кг</div></div>`:`<div class="nowt">без веса</div>`}
+    <div><div class="stp"><button data-act="dec" data-f="r" aria-label="Меньше повторов">−</button><input data-f="r" inputmode="numeric" value="${esc(v.r)}" aria-label="Повторы, подход ${j+1}"><button data-act="inc" data-f="r" aria-label="Больше повторов">+</button></div><div class="unit">повт${e.side?" / сторону":""}</div></div>
+    <button class="ok" data-act="ok" aria-label="Подход ${j+1} сделан" aria-pressed="${!!v.done}">✓</button></div>`}
+  const all=doneN(e.id)>=ns,last=exOrder().filter(k=>!stDone(k)&&!d.skip[k]&&k!==e.id).length===0;
+  const nav=sk?`<div class="snav"><p class="mute" style="margin:0">Пропущено.</p><button class="sm" data-nav="unskip">Вернуть упражнение</button><button class="big" data-nav="next">Дальше →</button></div>`
+    :`<div class="snav"><button class="big${all?"":" sec"}" data-nav="next">${all?"Готово, дальше →":"Дальше →"}</button>
+      <div class="f2"><button class="sm" data-nav="later"${last?" disabled":""}>Тренажёр занят — позже</button><button class="sm" data-nav="skip">Пропустить</button></div></div>`;
+  return`<article class="card ex${sk?" skipped":""}" style="--day:${CLR[day]}" data-ex="${e.id}"><div class="hd"><span class="n">${i+1}</span><h3>${esc(exName(e,alt))}</h3></div>
+    <p class="tgt">${ns} × ${rr}${e.side?" на сторону":""} · отдых ${Math.floor(e.rest/60)}:${String(e.rest%60).padStart(2,"0")}${ns<e.sets?` <span class="mute">(по плану ${e.sets})</span>`:""}</p>
+    ${d.busy[e.id]&&!all?`<p class="pnote">Был занят — вернулись к нему.</p>`:""}
+    <div class="hint"${a.warn?' style="background:color-mix(in srgb,var(--warn) 20%,transparent)"':""}>${esc(a.txt)}</div>
+    ${e.note?`<p class="pnote">${esc(e.note)}</p>`:""}
+    <div class="btns"><button class="sm" data-act="tech" aria-expanded="${isOpen}">Техника</button>${e.alt?`<button class="sm" data-act="alt">${alt?"Вернуть: "+esc(exName(e,false)):"Заменить на: "+esc(exName(e,true))}</button>`:""}</div>
+    ${isOpen?techHTML(id):""}<div>${rows}</div>${nav}</article>`;
+}
+const cardioFields=(c,p)=>`<div class="f2" style="margin-top:8px">${[["min","Минут","numeric"],["sp","Скорость, км/ч","decimal"],["inc","Наклон","decimal"],["hr","Пульс макс.","numeric"]].map(([k,l,m])=>`<div><label for="${p}-${k}">${l}</label><input id="${p}-${k}" ${p==="c"?`data-c="${k}"`:""} inputmode="${m}" value="${esc(c[k]||"")}"></div>`).join("")}</div>`;
+function walkHTML(){return`<div class="card walk"><h3>Прогулка или кардио отдельно</h3><p class="mute">Не считается тренировкой A/B, идёт в минуты кардио за неделю.</p>
+  <div class="f2" style="margin-top:8px"><div><label for="w-date">Дата</label><input id="w-date" type="date" value="${today()}"></div><div><label for="w-type">Что</label><select id="w-type"><option>Прогулка</option><option>Дорожка</option><option>Велотренажёр</option><option>Другое</option></select></div></div>
+  ${cardioFields({},"w")}<div class="f2" style="margin-top:10px"><div><label for="w-steps">Шаги за день</label><input id="w-steps" inputmode="numeric" placeholder="необязательно"></div><div><label for="w-note">Заметка</label><input id="w-note"></div></div>
+  <button class="big" id="w-save">Сохранить прогулку</button><button class="big sec" id="w-cancel">Отмена</button></div>`}
 function renderWorkout(){
   day=day||nextDay();
-  const D=days()[day],w=curWeek(),[pt,pp]=phase(w),d=dr(),n=plan.next,lf=lastFeel();
+  const D=days()[day],w=curWeek(),[pt,pp]=phase(w),d=dr(),n=plan.next,lf=lastFeel(),K=stepKeys(),cur=curStep(),ord=exOrder();
   $("#htitle").textContent=`${day} · ${D.name}`;
   let h=`<div class="seg" role="group" aria-label="Тренировка">${["A","B"].map(k=>`<button data-day="${k}" aria-pressed="${k===day}"><span class="dot" style="background:${CLR[k]}"></span>${k} · ${esc(days()[k].name)}</button>`).join("")}</div>`;
-  if(n&&n.note)h+=`<div class="card msgc"><b>План от тренера${n.date?" · "+esc(pd(n.date).toLocaleDateString("ru-RU",{day:"numeric",month:"long"})):""}</b><p>${esc(n.note)}</p></div>`;
-  h+=`<div class="card phase" style="--day:${CLR[day]}"><b>${esc(pt)}</b><p class="mute">${esc(pp)}${lf.elbow&&lf.elbow!=="ok"?" В прошлый раз локоть был не в порядке — жим заменён, верх только лёгкий.":""}</p></div>`;
-  h+=`<p class="mute" style="margin:12px 0 0"><b>Разминка.</b> ${esc(plan.warmup||DEF.warmup)}</p>`;
-  D.ex.forEach((e,i)=>{
-    const alt=useAlt(e),id=alt?e.alt:e.id,lib=LIB[id]||{},a=advice(e,alt),ns=setsFor(e),rr=e.lo===e.hi?e.lo:e.lo+"–"+e.hi,isOpen=open.has(e.id);
-    let rows="";
-    for(let j=0;j<ns;j++){const v=rowVal(e,j,a);
-      rows+=`<div class="set${v.done?" done":""}" data-row="${e.id}:${j}"><span class="i">${j+1}</span>
-      ${e.step?`<div><div class="stp"><button data-act="dec" data-f="w" aria-label="Меньше вес">−</button><input data-f="w" inputmode="decimal" value="${esc(fmt(v.w))}" placeholder="кг" aria-label="Вес, подход ${j+1}"><button data-act="inc" data-f="w" aria-label="Больше вес">+</button></div><div class="unit">кг</div></div>`:`<div class="nowt">без веса</div>`}
-      <div><div class="stp"><button data-act="dec" data-f="r" aria-label="Меньше повторов">−</button><input data-f="r" inputmode="numeric" value="${esc(v.r)}" aria-label="Повторы, подход ${j+1}"><button data-act="inc" data-f="r" aria-label="Больше повторов">+</button></div><div class="unit">повт${e.side?" / сторону":""}</div></div>
-      <button class="ok" data-act="ok" aria-label="Подход ${j+1} сделан" aria-pressed="${!!v.done}">✓</button></div>`}
-    h+=`<article class="card ex" style="--day:${CLR[day]}" data-ex="${e.id}"><div class="hd"><span class="n">${i+1}</span><h3>${esc(exName(e,alt))}</h3></div>
-      <p class="tgt">${ns} × ${rr}${e.side?" на сторону":""} · отдых ${Math.floor(e.rest/60)}:${String(e.rest%60).padStart(2,"0")}${ns<e.sets?` <span class="mute">(по плану ${e.sets})</span>`:""}</p>
-      <div class="hint"${a.warn?' style="background:color-mix(in srgb,var(--warn) 20%,transparent)"':""}>${esc(a.txt)}</div>
-      ${e.note?`<p class="pnote">${esc(e.note)}</p>`:""}
-      <div class="btns"><button class="sm" data-act="tech" aria-expanded="${isOpen}">Техника</button>${e.alt?`<button class="sm" data-act="alt">${alt?"Вернуть: "+esc(exName(e,false)):"Заменить на: "+esc(exName(e,true))}</button>`:""}</div>
-      ${isOpen?techHTML(id):""}<div>${rows}</div></article>`;
-  });
-  const c=d.cardio||{},f=d.feel||{};
-  h+=`<div class="card"><h3>Кардио после силовой</h3><p class="mute">${esc(plan.cardio||DEF.cardio)}</p>
-   <div class="f2" style="margin-top:8px">${[["min","Минут","numeric"],["sp","Скорость, км/ч","decimal"],["inc","Наклон","decimal"],["hr","Пульс макс.","numeric"]].map(([k,l,m])=>`<div><label for="c-${k}">${l}</label><input id="c-${k}" data-c="${k}" inputmode="${m}" value="${esc(c[k]||"")}"></div>`).join("")}</div></div>`;
-  h+=`<div class="card"><h3>Суставы после тренировки</h3><div class="feel">${[["knee","Колено"],["elbow","Локоть"],["neck","Шея"]].map(([k,l])=>`<div><label>${l}</label><div class="seg" role="group" aria-label="${l}">${[["ok","Ок"],["d","Дискомфорт"],["p","Боль"]].map(([v,t])=>`<button data-feel="${k}" data-v="${v}" aria-pressed="${f[k]===v}">${t}</button>`).join("")}</div></div>`).join("")}</div></div>`;
-  h+=`<div class="card"><label for="note">Заметка</label><input id="note" value="${esc(d.note||"")}" placeholder="Самочувствие, что было тяжело"><button class="big" id="finish">Завершить и сохранить</button><button class="big sec" id="clearDay">Очистить черновик</button></div>`;
+  h+=walkOpen?walkHTML():`<button class="sm wbtn" data-walk="1">＋ Прогулка или кардио вне тренировки</button>`;
+  if(n&&n.note&&cur==="warm")h+=`<div class="card msgc"><b>План от тренера${n.date?" · "+esc(pd(n.date).toLocaleDateString("ru-RU",{day:"numeric",month:"long"})):""}</b><p>${esc(n.note)}</p></div>`;
+  /* полоса шагов */
+  const lbl=k=>k==="warm"?"Разминка":k==="cardio"?"Кардио":k==="end"?"Итог":(D.ex.findIndex(e=>e.id===k)+1)+". "+exName(exById(k),useAlt(exById(k)));
+  h+=`<div class="steps" role="tablist" aria-label="Шаги тренировки">${K.map(k=>{const dn=stDone(k),sk=d.skip[k],pt=k!=="warm"&&k!=="cardio"&&k!=="end"&&!dn&&doneN(k)>0;
+    return`<button class="st${k===cur?" cur":""}${dn?" done":""}${sk?" skip":""}${pt?" part":""}" data-go="${k}" role="tab" aria-selected="${k===cur}">${dn?"✓ ":sk?"– ":d.busy[k]?"⏳ ":""}${esc(lbl(k))}</button>`}).join("")}</div>`;
+  if(cur==="warm"){
+    h+=`<div class="card phase" style="--day:${CLR[day]}"><b>${esc(pt)}</b><p class="mute">${esc(pp)}${lf.elbow&&lf.elbow!=="ok"?" В прошлый раз локоть был не в порядке — жим заменён, верх только лёгкий.":""}</p></div>`;
+    h+=`<div class="card"><h3>Разминка</h3><p>${esc(plan.warmup||DEF.warmup)}</p><p class="mute" style="margin-top:8px">Сегодня: ${ord.map(k=>esc(exName(exById(k),useAlt(exById(k))))).join(" · ")}</p>
+      <button class="big" data-nav="warmed">Размялся — к упражнениям →</button></div>`;
+  }else if(cur==="cardio"){const c=d.cardio||{};
+    h+=`<div class="card"><h3>Кардио после силовой</h3><p class="mute">${esc(plan.cardio||DEF.cardio)}</p>${cardioFields(c,"c")}
+      <button class="big" data-nav="next">Дальше →</button><button class="big sec" data-nav="next">Без кардио — к итогу</button></div>`;
+  }else if(cur==="end"){const f=d.feel||{};
+    const sum=ord.map(k=>{const e=exById(k),ns=setsFor(e),dn=doneN(k);return`<li><span>${esc(exName(e,useAlt(e)))}</span><span class="${dn>=ns?"okc":"mute"}">${dn>=ns?"✓ "+dn+"/"+ns:dn?dn+"/"+ns:d.skip[k]?"пропущено":d.busy[k]?"занят, не дошёл":"не сделано"}</span></li>`}).join("");
+    const c=d.cardio||{};
+    h+=`<div class="card"><h3>Итог</h3><ul class="sum">${sum}<li><span>Кардио</span><span class="${num(c.min)?"okc":"mute"}">${num(c.min)?esc(c.min)+" мин":"нет"}</span></li></ul></div>`;
+    h+=`<div class="card"><h3>Суставы после тренировки</h3><div class="feel">${[["knee","Колено"],["elbow","Локоть"],["neck","Шея"]].map(([k,l])=>`<div><label>${l}</label><div class="seg" role="group" aria-label="${l}">${[["ok","Ок"],["d","Дискомфорт"],["p","Боль"]].map(([v,t])=>`<button data-feel="${k}" data-v="${v}" aria-pressed="${f[k]===v}">${t}</button>`).join("")}</div></div>`).join("")}</div></div>`;
+    h+=`<div class="card"><label for="note">Заметка</label><input id="note" value="${esc(d.note||"")}" placeholder="Самочувствие, что было тяжело"><button class="big" id="finish">Завершить и сохранить</button><button class="big sec" id="clearDay">Очистить черновик</button></div>`;
+  }else{const e=exById(cur);h+=exCard(e,D.ex.indexOf(e))}
   $("#v-workout").innerHTML=h;
+  const c=$("#v-workout .st.cur");if(c){const p=c.parentNode;p.scrollLeft=c.offsetLeft-(p.clientWidth-c.offsetWidth)/2}
   animate();
 }
 function techHTML(id){const e=LIB[id];if(!e)return"";const V=window.EXLIB.views(id),vi=Math.min(tview[id]||0,V.length-1),v=V[vi];
@@ -134,6 +172,18 @@ const exById=id=>days()[day].ex.find(e=>e.id===id);
 $("#v-workout").addEventListener("click",ev=>{
   const b=ev.target.closest("button");if(!b)return;
   if(b.dataset.day){day=b.dataset.day;open.clear();renderWorkout();scrollTo({top:0});return}
+  if(b.dataset.walk){walkOpen=true;renderWorkout();return}
+  if(b.id==="w-cancel"){walkOpen=false;renderWorkout();return}
+  if(b.id==="w-save")return saveWalk();
+  if(b.dataset.go){setCur(b.dataset.go);open.clear();renderWorkout();return}
+  if(b.dataset.nav){const d=dr(),k=curStep(),a=b.dataset.nav;
+    if(a==="warmed"){d.warmed=true;goNext("warm")}
+    else if(a==="next")goNext(k);
+    else if(a==="skip"){d.skip[k]=1;goNext(k)}
+    else if(a==="unskip"){delete d.skip[k];keepDraft()}
+    else if(a==="later"){const nx=nextFrom(k),o=exOrder().filter(x=>x!==k);o.push(k);d.order=o;d.busy[k]=1;delete d.skip[k];setCur(nx);
+      toast("Вернёмся к нему в конце")}
+    keepDraft();open.clear();renderWorkout();scrollTo({top:0});return}
   if(b.dataset.feel){const d=dr();d.feel[b.dataset.feel]=d.feel[b.dataset.feel]===b.dataset.v?undefined:b.dataset.v;keepDraft();for(const x of b.parentNode.children)x.setAttribute("aria-pressed",d.feel[b.dataset.feel]===x.dataset.v);return}
   if(b.id==="finish")return finish();
   if(b.id==="clearDay"){if(b.dataset.sure){delete draft[day];keepDraft();wakeOff();renderWorkout();toast("Черновик очищен")}else{b.dataset.sure=1;b.textContent="Точно очистить?"}return}
@@ -146,7 +196,10 @@ $("#v-workout").addEventListener("click",ev=>{
   if(b.dataset.act==="ok"){const cur=rowVal(e,j,a),done=!cur.done,wi=row.querySelector('input[data-f="w"]');if(done&&wi&&!num(wi.value)){toast("Укажи вес");wi.focus();return}const v=setRow(e,j,{done,w:row.querySelector('input[data-f="w"]')?num(row.querySelector('input[data-f="w"]').value):"",r:num(row.querySelector('input[data-f="r"]').value)},a);
     row.classList.toggle("done",done);b.setAttribute("aria-pressed",done);
     if(done){const nx=row.nextElementSibling;if(nx&&!(dr().sets[e.id]||[])[j+1]&&e.step){const wi=nx.querySelector('input[data-f="w"]');if(wi)wi.value=fmt(v.w)}
-      startRest(e.rest||90);wakeOn()}
+      startRest(e.rest||90);wakeOn();
+      if(doneN(e.id)>=setsFor(e)){const nb=card.querySelector('[data-nav="next"]');if(nb){nb.classList.remove("sec");nb.textContent="Готово, дальше →"}
+        const ch=document.querySelector(`.st[data-go="${e.id}"]`);if(ch&&!ch.classList.contains("done")){ch.classList.add("done");ch.classList.remove("part");ch.textContent="✓ "+ch.textContent.replace(/^[–⏳] /,"")}}
+      else{const ch=document.querySelector(`.st[data-go="${e.id}"]`);if(ch)ch.classList.add("part")}}
   }
 });
 $("#v-workout").addEventListener("input",ev=>{
@@ -164,10 +217,21 @@ function finish(){
   const feel={};for(const k of["knee","elbow","neck"])if(d.feel&&d.feel[k])feel[k]=d.feel[k];
   if(!ex.length&&!cardio){toast("Отметь ✓ хотя бы один подход или впиши кардио");return}
   const s={v:2,id:uid(),ts:Date.now(),date:today(),day,ex,note:(d.note||"").slice(0,500)};
+  const skipped=days()[day].ex.filter(e=>!ex.some(x=>x.id===e.id)).map(e=>({id:e.id,name:exName(e,useAlt(e)),why:d.skip[e.id]?"пропущено":d.busy[e.id]?"занят":"не сделано"}));
+  if(skipped.length)s.skipped=skipped;
   if(cardio)s.cardio=cardio;if(Object.keys(feel).length)s.feel=feel;
   s._file=`sessions/${s.date}_${s.day}_${s.id}.json`;
   sessions.push(s);enqueue("put",s._file,s);delete draft[day];keepDraft();
   day=nextDay();open.clear();stopRest();wakeOff();renderAll();scrollTo({top:0});toast(`Сохранено. Следующая — ${day}`);doSync();
+}
+/* отдельная прогулка/кардио: своя запись, в чередование A/B не входит */
+function saveWalk(){
+  const v=k=>$("#w-"+k).value.trim(),min=num(v("min"));
+  if(!min){toast("Укажи минуты");$("#w-min").focus();return}
+  const s={v:2,kind:"cardio",id:uid(),ts:Date.now(),date:v("date")||today(),cardio:{type:v("type"),min,sp:v("sp"),inc:v("inc"),hr:v("hr")}};
+  if(num(v("steps")))s.steps=num(v("steps"));if(v("note"))s.note=v("note").slice(0,500);
+  s._file=`sessions/${s.date}_walk_${s.id}.json`;
+  sessions.push(s);enqueue("put",s._file,s);walkOpen=false;renderAll();toast("Прогулка сохранена");doSync();
 }
 
 /* ---------- log ---------- */
@@ -179,10 +243,12 @@ function renderLog(){
   h+=`<ul class="log">${L.map(s=>{
     const dt=pd(s.date).toLocaleDateString("ru-RU",{weekday:"short",day:"numeric",month:"long"});
     const rows=(s.ex||[]).map(e=>`${esc(e.name)}: ${(e.sets||[]).map(x=>(num(x.w)?fmt(x.w)+"×":"")+esc(x.r)).join(", ")}`).join("<br>");
-    const c=s.cardio?`<br>Кардио: ${esc(s.cardio.min)} мин${s.cardio.sp?", "+esc(s.cardio.sp)+" км/ч":""}${s.cardio.inc?", наклон "+esc(s.cardio.inc):""}${s.cardio.hr?", пульс до "+esc(s.cardio.hr):""}`:"";
+    const cd=s.cardio?`${esc(s.cardio.min)} мин${s.cardio.sp?", "+esc(s.cardio.sp)+" км/ч":""}${s.cardio.inc?", наклон "+esc(s.cardio.inc):""}${s.cardio.hr?", пульс до "+esc(s.cardio.hr):""}`:"";
+    const walk=!isAB(s),c=cd&&!walk?`<br>Кардио: ${cd}`:"";
+    const sk=s.skipped&&s.skipped.length?`<br>Не сделано: ${s.skipped.map(x=>esc(x.name)+" ("+esc(x.why)+")").join(", ")}`:"";
     const f=s.feel?`<br>Суставы: ${Object.entries(s.feel).map(([k,v])=>esc(JN[k]||k)+" — "+esc(FL[v]||v)).join(", ")}`:"";
-    return`<li><div class="top"><b><span class="dot" style="background:${CLR[s.day]||"#888"}"></span>${esc(dt)} · ${esc(s.day)}</b>${s._synced?"":`<span class="tag">не отправлено</span>`}</div>
-      <div class="rows">${rows||"без силовой"}${c}${f}${s.note?`<br>Заметка: ${esc(s.note)}`:""}</div>
+    return`<li><div class="top"><b><span class="dot" style="background:${walk?"var(--ok)":CLR[s.day]||"#888"}"></span>${esc(dt)} · ${walk?esc(s.cardio&&s.cardio.type||"Кардио"):esc(s.day)}</b>${s._synced?"":`<span class="tag">не отправлено</span>`}</div>
+      <div class="rows">${walk?cd+(s.steps?`<br>Шаги за день: ${esc(s.steps.toLocaleString("ru-RU"))}`:""):(rows||"без силовой")+c+sk+f}${s.note?`<br>Заметка: ${esc(s.note)}`:""}</div>
       <button class="sm" style="margin-top:8px" data-del="${esc(s.id)}">${pendingDel===s.id?"Точно удалить?":"Удалить"}</button></li>`}).join("")}</ul>`;
   $("#v-log").innerHTML=h;
 }
