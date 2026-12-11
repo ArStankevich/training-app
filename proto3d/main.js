@@ -58,7 +58,7 @@ function setExercise(id, keepView, view) {
   for (const k in built) built[k].m.group.visible = k === key;
   cur = { def, ...built[key] };
   const f = def.frame; shadow.position.set(f.c[0], 0.002, f.c[2]); shadow.scale.set(f.size[0] * 1.7, f.size[2] * 1.35, 1);
-  human.highlight(muscles(def));
+  human.highlight(muscles(def)); human.muscle?.len.reset();
   legend(); lastT = -1;
   if (!keepView) setView(view || def.main || 'side', true); sync(); dirty = true;
   const c = $('#exs'), b = c.querySelector(`[data-ex="${id}"]`); if (b) c.scrollLeft = b.offsetLeft - (c.clientWidth - b.offsetWidth) / 2;
@@ -78,7 +78,7 @@ async function setDetail(d) {
     $('#loading').hidden = true;
     if (seq !== loadSeq) return;                 // пока грузилось, выбрали другой уровень
   }
-  human.setDetail(d); $('#credits').hidden = !heavy; $('#lod').hidden = d !== 'muscle';
+  closeCard(); human.setDetail(d); $('#credits').hidden = !heavy; $('#lod').hidden = $('#mhint').hidden = d !== 'muscle';
   if (cur) setExercise(state.ex, true);
   sync(); dirty = true;
 }
@@ -115,9 +115,59 @@ document.addEventListener('click', e => {
   else if (b.dataset.view) setView(b.dataset.view);
   else if (b.id === 'lod') { state.lod = state.lod === 'hi' ? 'std' : 'hi'; setDetail('muscle'); }
   else if (b.id === 'pause') { state.paused = !state.paused; state.t = null; last = 0; sync(); }
+  else if (b.id === 'mclose') closeCard();
+  else if (b.id === 'mhint') hintCard();
 });
 controls.addEventListener('change', () => { dirty = true; });
 controls.addEventListener('start', () => { camTween = null; });
+
+/* «Что за мышца?»: касание без сдвига (< 6 px и < 300 мс; иначе это вращение) — GPU-пикинг, снизу карточка.
+   Касание пустого места, кости или тренажёра закрывает карточку */
+let RU = null, tap = null;
+const card = { row: -1, txt: '' }, esc = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+canvas.addEventListener('pointerdown', e => { tap = e.isPrimary ? { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId } : null; });
+canvas.addEventListener('pointermove', e => { if (tap && e.pointerId === tap.id && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 6) tap = null; });
+canvas.addEventListener('pointercancel', () => { tap = null; });
+canvas.addEventListener('pointerup', e => {
+  const p = tap; tap = null;
+  if (p && e.pointerId === p.id && e.timeStamp - p.t < 300 && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 6) onTap(e.clientX, e.clientY);
+});
+async function onTap(x, y) {
+  const M = human.detail === 'muscle' && human.muscle; if (!M) return;
+  const r = canvas.getBoundingClientRect(); shadow.visible = false;   // полупрозрачная тень в пикинге стала бы непрозрачной
+  const row = M.pick(renderer, scene, camera, x - r.left, y - r.top, r.width, r.height); shadow.visible = true;
+  if (row < 0 || M.meta.muscles[row]?.kind !== 'muscle') return closeCard();
+  RU ??= await fetch('./assets/muscles_ru.json').then(r => r.json()).catch(() => ({}));
+  if (human.muscle === M) showCard(M, row, y - r.top);
+}
+function showCard(M, row, y = 0) {
+  const m = M.meta.muscles[row], d = RU[m.name] || {}, g = m.group;
+  const exs = g ? Object.entries(EXERCISES).filter(([, e]) => !e.hidden && e.muscles.hi.includes(g)) : [];
+  M.select(row); card.row = row; card.txt = '';
+  $('#mbody').innerHTML = `<h2>${esc(d.ru || m.name.replace(/[()]/g, ''))}</h2>` + (d.lat ? `<div class="lat">${esc(d.lat)}</div>` : '')
+    + (d.does ? `<p>${esc(d.does)}</p>` : '') + (d.where ? `<p class="mute">Где: ${esc(d.where)}</p>` : '')
+    + (g ? `<p><b>Группа:</b> ${esc(MUSCLE_RU[g] || g)}</p>` : '')
+    + (exs.length ? `<div class="mex"><b>Работает в:</b> ${exs.map(([id, e]) => `<button data-ex="${id}">${esc(e.short || e.title)}</button>`).join('')}</div>` : '')
+    + '<p id="mnow"></p>';
+  const c = $('#mcard'); c.classList.remove('top'); c.hidden = false; cardNow(); sync(); dirty = true;
+  if (y > stageEl.clientHeight - c.offsetHeight - 24) c.classList.add('top');   // не закрывать место касания
+}
+function hintCard() {
+  closeCard();
+  $('#mbody').innerHTML = '<h2>Что за мышца?</h2><p>Коснитесь мышцы на модели — покажу, как она называется, что делает, в каких упражнениях работает и сокращается ли сейчас.</p>';
+  $('#mcard').classList.remove('top'); $('#mcard').hidden = false;
+}
+// «Сейчас»: длина относительно стоя и куда меняется; обновляется каждый кадр (текст — только при изменении)
+function cardNow() {
+  const L = human.muscle?.len; if (card.row < 0 || !L) return;
+  const v = L.ratio[card.row], s = L.rate[card.row];
+  const txt = `Сейчас: ${Math.round(v * 100)}% длины стоя, ${s < -0.02 ? 'сокращается' : s > 0.02 ? 'растягивается' : 'без изменений'}`;
+  if (txt !== card.txt) $('#mnow').textContent = card.txt = txt;
+}
+function closeCard() {
+  if (card.row >= 0) human.muscle?.select(-1);
+  card.row = -1; $('#mcard').hidden = true; dirty = true;
+}
 
 function resize() {
   const w = stageEl.clientWidth, h = stageEl.clientHeight; if (!w || !h) return;
@@ -133,7 +183,7 @@ function phase(sec) {
   if (s < HOLD) return 0; if (s < HOLD + MOVE) return ease((s - HOLD) / MOVE);
   if (s < 2 * HOLD + MOVE) return 1; return 1 - ease((s - 2 * HOLD - MOVE) / MOVE);
 }
-let clock = 0, last = 0, raf = 0, frames = 0, fpsT = 0, lastT = -1;
+let clock = 0, last = 0, raf = 0, frames = 0, fpsT = 0, lastT = -1, posed = false;
 // поза в момент t: функция упражнения или смесь соседних ключевых поз; side — сторона (чередование через цикл)
 function poseAt(t, side) {
   const P = cur.poses; if (typeof P === 'function') return P(t, side);
@@ -144,13 +194,15 @@ const sideNow = () => state.side ?? (cur.def.alt ? Math.floor(clock / CYCLE) % 2
 function apply(t, side = sideNow()) {
   if (t + 2 * side === lastT) return; lastT = t + 2 * side;
   const p = poseAt(t, side);
-  human.setPose(POSE ? { ...p, ...POSE } : p); cur.m.update(t, side); dirty = true;
+  human.setPose(POSE ? { ...p, ...POSE } : p); cur.m.update(t, side); dirty = posed = true;
 }
 function frame(now) {
   raf = requestAnimationFrame(frame);
   const dt = last ? Math.min(0.1, (now - last) / 1000) : 0; last = now;
   if (!state.paused) clock += dt;
   apply(state.t != null ? state.t : phase(clock));
+  if (human.detail === 'muscle') { human.muscle.track(posed, dt); cardNow(); }   // длины мышц → цвет и форма; карточка
+  posed = false;
   if (camTween) {
     const k = Math.min(1, (now - camTween.s) / 450), e = ease(k);
     camera.position.lerpVectors(camTween.p0, camTween.pos, e); controls.target.lerpVectors(camTween.t0, camTween.target, e);
@@ -186,5 +238,6 @@ if (qs.get('bench') === '1') {           // грубая оценка: мс на
 }
 document.documentElement.dataset.info = JSON.stringify(info);
 $('#hud').textContent = `${Math.round(info.tris / 100) / 10}k тр.`;
-window.proto3d = { human, state, info, setExercise, setDetail, setView };
+window.proto3d = { human, state, info, setExercise, setDetail, setView, camera,
+  pickAt: (x, y) => human.detail === 'muscle' ? human.muscle.pick(renderer, scene, camera, x, y, canvas.clientWidth, canvas.clientHeight) : -1 };   // отладка: строка мышцы в точке холста
 start();

@@ -304,7 +304,7 @@ export class Human {
     if (!this.muscle) {
       const job = this._loadingM?.lod === lod ? this._loadingM : this._loadingM = Object.assign(import('./muscle.js').then(m => m.loadMuscle(base, lod)), { lod });
       const rig = await job; if (this._loadingM !== job) return null;      // пока грузилось, выбрали другой вариант
-      if (!this.muscle) { this.muscle = rig; rig.group.visible = false; this.group.add(rig.group); }
+      if (!this.muscle) { this.muscle = rig; rig.group.visible = false; this.group.add(rig.group); this.setPose(REST, rig); rig.calibrate(); }   // длины мышц стоя — эталон
     }
     return this.muscle;
   }
@@ -421,9 +421,9 @@ export class Human {
      shoulder/hip:[сгибание, отведение, ротация]; elbow/knee: сгибание; ankle:[тыльное сгибание];
      clav:[подъём, вперёд]; wrist:[сгибание, отведение]; grip: 0..1;
      ik:{handL|handR|footL|footR:{pos, pole?, rot?}} — цель в координатах group */
-  setPose(p) {
-    this.pose = p;
-    const R = this.rig, J = R.J, d = R.dim, r = p.root || {}, rp = r.pos || [0, d.pelvisY, 0], rr = r.rot || Z3;
+  setPose(p, R = this.rig) {   // R — другой риг (калибровка длин мышц), текущая поза при этом не запоминается
+    if (R === this.rig) this.pose = p;
+    const J = R.J, d = R.dim, r = p.root || {}, rp = r.pos || [0, d.pelvisY, 0], rr = r.rot || Z3;
     J.pelvis.position.set(rp[0], rp[1], rp[2]); J.pelvis.rotation.set(rr[0] * D, rr[1] * D, rr[2] * D);
     for (const n of ['spine', 'chest', 'neck', 'head']) {
       const a = A3(p[n]), k = n === 'chest' && J.chest2 ? 0.5 : 1; J[n].rotation.set(a[0] * k * D, a[2] * k * D, -a[1] * k * D);

@@ -1,5 +1,5 @@
 (()=>{
-const VERSION="1.1.0";
+const VERSION="1.1.1";
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=n=>(n===""||n==null)?"":String(Math.round(Number(n)*100)/100).replace(".",",");
