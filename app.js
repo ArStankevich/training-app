@@ -1,5 +1,5 @@
 (()=>{
-const VERSION="1.2.1";
+const VERSION="1.2.2";
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=n=>(n===""||n==null)?"":String(Math.round(Number(n)*100)/100).replace(".",",");
@@ -307,10 +307,11 @@ function renderMore(){
     <label for="s-token" style="margin-top:10px">Токен GitHub (fine-grained, доступ только к этому репозиторию)</label><input id="s-token" type="password" value="${esc(cfg.token)}" autocomplete="off" placeholder="github_pat_…">
     <button class="big" id="s-save">Сохранить и проверить</button><button class="big sec" id="s-sync">Синхронизировать сейчас</button>
     <p id="s-msg" class="mute" style="margin-top:10px">${esc(sync.msg||"")}${sync.last?` Последняя синхронизация: ${new Date(sync.last).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}.`:""} Не отправлено: ${queue.length}.</p></div>
-    <p class="mute">Версия ${VERSION}. Данные хранятся на этом телефоне и в твоём репозитории.</p>`;
+    <p class="mute">Версия ${VERSION}. Данные хранятся на этом телефоне и в твоём репозитории.</p><button class="sm" id="s-hard" style="width:100%">Обновить приложение принудительно</button>`;
   $("#v-more").innerHTML=h;
 }
 $("#v-more").addEventListener("click",async ev=>{const b=ev.target.closest("button");if(!b)return;
+  if(b.id==="s-hard"){b.textContent="Обновляю…";try{for(const k of await caches.keys())await caches.delete(k);const r=await navigator.serviceWorker.getRegistration();if(r){await r.update();if(r.installing||r.waiting)await new Promise(ok=>{navigator.serviceWorker.addEventListener("controllerchange",ok,{once:true});setTimeout(ok,8000)})}}catch(e){}location.reload();return}
   if(b.id==="s-save"){cfg={owner:$("#s-owner").value.trim(),repo:$("#s-repo").value.trim(),token:$("#s-token").value.trim(),branch:cfg.branch||"main"};LS.set("t.cfg",cfg);
     sync.msg="Проверяю…";renderMore();try{const r=await gh(`https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}`);if(!r.ok)throw new Error(errText(r.status));sync.msg="Доступ есть.";sync.err=false;await doSync()}catch(e){sync.msg=e.message;sync.err=true}renderMore();renderHeader();return}
   if(b.id==="s-sync"){await doSync();renderMore()}});
@@ -370,7 +371,7 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 
 if("serviceWorker" in navigator){
   const had=!!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register("sw.js").catch(()=>{});
+  navigator.serviceWorker.register("sw.js").then(r=>{document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")r.update().catch(()=>{})})}).catch(()=>{});
   navigator.serviceWorker.addEventListener("controllerchange",()=>{if(had)$("#upd").hidden=false});
   $("#upd").onclick=()=>location.reload();
 }
