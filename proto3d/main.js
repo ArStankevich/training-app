@@ -1,4 +1,4 @@
-/* Демо: 3D-модель на тренажёре. Параметры URL: ex=lp|pd|st, detail=muscle|lo|hi|real (по умолчанию muscle), lod=std|hi (вариант уровня «Мышцы»),
+/* Демо: 3D-модель на тренажёре. Параметры URL: ex=lp|pd|st, detail=muscle|lo|hi|real (по умолчанию muscle), lod=hi|std (вариант уровня «Мышцы», по умолчанию hi),
    view=side|front|top|back, t=0..1, paused=1, bench=1, hl=группы через запятую */
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
@@ -10,7 +10,7 @@ const qs = new URLSearchParams(location.search);
 const state = {
   ex: qs.get('ex') in EXERCISES ? qs.get('ex') : 'lp',
   detail: ['lo', 'hi', 'real', 'muscle'].includes(qs.get('detail')) ? qs.get('detail') : 'muscle',
-  lod: qs.get('lod') === 'hi' ? 'hi' : 'std',
+  lod: qs.get('lod') === 'std' ? 'std' : 'hi',
   view: ['side', 'front', 'top', 'back', 'q'].includes(qs.get('view')) ? qs.get('view') : 'side',
   paused: qs.get('paused') === '1',
   t: qs.has('t') ? Math.min(1, Math.max(0, +qs.get('t') || 0)) : null,

@@ -37,7 +37,7 @@ RULES = [
     ('biceps', r'biceps brachii|Brachialis'), ('triceps', r'triceps brachii|Anconeus'),
     ('forearms', r'Brachioradialis|carpi|Extensor digiti minimi|^Extensor digitorum\.|digitorum superficialis|digitorum profundus|Palmaris|[Pp]ronator|'
                  r'pollicis longus|Extensor pollicis brevis|Extensor indicis|Supinator'),
-    ('traps', r'trapezius'), ('lats', r'Latissimus dorsi'), ('rhomboids', r'Rhomboid'),
+    ('traps', r'trapezius'), ('lats', r'Latissimus dorsi|Teres major'), ('rhomboids', r'Rhomboid'),
     ('erectors', r'Iliocostalis (lumborum|thoracis)|Longissimus thoracis|Spinalis thoracis|Multifidus lumborum'),
     ('abs', r'Rectus abdominis|Pyramidalis'), ('obliques', r'External abdominal oblique'),
     ('gluteMax', r'Gluteus maximus'), ('gluteMed', r'Gluteus medius'),
