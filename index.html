@@ -10,7 +10,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121315);--ink:light-dark(#15171a,#eceef1);--mute:light-dark(#5b616b,#a3a9b3);--line:light-dark(#dfe2e6,#2c2f35);--card:light-dark(#f4f5f7,#1b1d21);--A:#d62631;--B:#2457d6;--ok:light-dark(#137a3a,#4cc27a);--warn:light-dark(#a45c00,#f0a840);--fig:light-dark(#2b2f36,#dfe2e6);--eq:light-dark(#9aa1ab,#646b75);--iron:#15171a}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121315);--ink:light-dark(#15171a,#eceef1);--mute:light-dark(#5b616b,#a3a9b3);--line:light-dark(#dfe2e6,#2c2f35);--card:light-dark(#f4f5f7,#1b1d21);--A:#d62631;--B:#2457d6;--ok:light-dark(#137a3a,#4cc27a);--warn:light-dark(#a45c00,#f0a840);--fig:light-dark(#2b2f36,#dfe2e6);--fig-hi:light-dark(#6b7480,#f6f7f9);--fig-lo:light-dark(#1f2328,#9aa2ad);--mus:light-dark(#e2353f,#ff5b65);--eq:light-dark(#9aa1ab,#646b75);--iron:#15171a}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:calc(76px + env(safe-area-inset-bottom));overflow-x:clip}
@@ -52,10 +52,14 @@ nav.tabs button[aria-current=page]{color:var(--ink);border-top-color:var(--A)}
 .tech{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;margin:4px 0 10px}
 .tech svg{width:100%;height:auto;aspect-ratio:4/3;display:block;max-height:300px}
 .tech .cap{font-size:13px;color:var(--mute);text-align:center}
+.tech .seg{margin-bottom:6px}.tech .seg button{min-height:40px;font-size:14px;padding:6px}
+.tech .vnote{font-size:14px;margin:6px 0 0}.tech .work{font-size:14px;margin:6px 0 0}.tech .work i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--mus);margin-right:6px;font-style:normal}
+.mh{font-size:15px;margin:14px 0 2px}
 .tech ol,.tech ul{margin:8px 0 0;padding-left:20px;font-size:15px}
 .tech li{margin-bottom:4px}
 .tech b{display:block;margin-top:8px;font-size:14px}
-.bd{stroke:var(--fig);fill:none;stroke-linecap:round}.fr{opacity:.35}.hd{fill:var(--fig)}.hs{stroke:var(--bg);stroke-width:2}
+.sk{fill:url(#skg)}.sk.fr{opacity:.4}.ol{fill:none;stroke:var(--bg);stroke-width:3;stroke-linejoin:round}.mu{fill:var(--mus);opacity:.92}.mat{opacity:.16}.kc{fill:var(--fig-hi)}.gk{stroke:var(--ok);stroke-dasharray:4 4;fill:none}
+.lbl{font:700 12px system-ui,sans-serif;fill:var(--mute)}.lbl.lok{fill:var(--ok)}.lbl.lno{fill:var(--A)}
 .eq{stroke:var(--eq);fill:none;stroke-linecap:round}.eqf{fill:var(--eq)}.lt{opacity:.6}
 .gd{stroke:var(--A);stroke-dasharray:4 4;fill:none}.ac{fill:none;stroke:var(--A);stroke-width:2.5}.gr{stroke:var(--line)}
 .set{display:grid;grid-template-columns:22px minmax(0,1fr) minmax(0,1fr) 52px;gap:8px;align-items:center;margin-top:8px}
@@ -105,6 +109,7 @@ th{font-size:12px;color:var(--mute);font-weight:600}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="skg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--fig-hi)"/><stop offset=".55" style="stop-color:var(--fig)"/><stop offset="1" style="stop-color:var(--fig-lo)"/></linearGradient></defs></svg>
 <header><div class="in">
   <h1 id="htitle">Тренировки</h1>
   <button class="pill" id="pill">Синхронизация</button>

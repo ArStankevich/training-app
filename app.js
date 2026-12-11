@@ -1,5 +1,5 @@
 (()=>{
-const VERSION="1.0.0";
+const VERSION="1.1.0";
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=n=>(n===""||n==null)?"":String(Math.round(Number(n)*100)/100).replace(".",",");
@@ -22,7 +22,7 @@ const DEF={days:{
 let cfg=LS.get("t.cfg",{owner:"ArStankevich",repo:"training-data",token:"",branch:"main"});
 let plan=LS.get("t.plan",null)||DEF;
 let sessions=LS.get("t.sessions",[]),meas=LS.get("t.meas",[]),queue=LS.get("t.queue",[]),draft=LS.get("t.draft",{});
-let view=LS.get("t.view","workout"),day=null,open=new Set(),pendingDel=null;
+let view=LS.get("t.view","workout"),day=null,open=new Set(),pendingDel=null,tview={};
 let sync={busy:false,msg:"",err:false,last:LS.get("t.last",0)};
 const save=()=>{LS.set("t.sessions",sessions);LS.set("t.meas",meas);LS.set("t.queue",queue)};
 const keepDraft=()=>LS.set("t.draft",draft);
@@ -106,10 +106,19 @@ function renderWorkout(){
   $("#v-workout").innerHTML=h;
   animate();
 }
-function techHTML(id){const e=LIB[id];if(!e)return"";return`<div class="tech"><svg viewBox="0 0 240 180" data-fig="${id}" role="img" aria-label="Схема: ${esc(e.name)}">${window.EXLIB.render(id,0)}</svg>${e.caption?`<div class="cap">${esc(e.caption)}</div>`:""}<ol>${e.steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ol><b>Частые ошибки</b><ul>${e.errors.map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>`}
+function techHTML(id){const e=LIB[id];if(!e)return"";const V=window.EXLIB.views(id),vi=Math.min(tview[id]||0,V.length-1),v=V[vi];
+  const sw=V.length>1?`<div class="seg" role="group" aria-label="Ракурс">${V.map((x,i)=>`<button data-act="view" data-vi="${i}" aria-pressed="${i===vi}">${esc(x.label)}</button>`).join("")}</div>`:"";
+  return`<div class="tech">${sw}<svg viewBox="0 0 240 180" data-fig="${id}" data-vi="${vi}" role="img" aria-label="Схема: ${esc(e.name)}, вид ${esc(v.label.toLowerCase())}">${window.EXLIB.render(id,0,vi)}</svg>${V.length>1?"":`<div class="cap">Вид ${esc(v.label.toLowerCase())}</div>`}${v.note?`<p class="vnote">${esc(v.note)}</p>`:""}${e.work?`<p class="work"><i></i>Работают: ${esc(e.work)}</p>`:""}<ol>${e.steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ol><b>Частые ошибки</b><ul>${e.errors.map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>`}
 let raf=0;const still=matchMedia("(prefers-reduced-motion: reduce)");
 function animate(){cancelAnimationFrame(raf);const figs=[...document.querySelectorAll("svg[data-fig]")];if(!figs.length)return;
-  const step=ms=>{const t=still.matches?(Math.floor(ms/2500)%2):window.EXLIB.phase(ms);for(const s of figs)if(s.isConnected)s.innerHTML=window.EXLIB.render(s.dataset.fig,t);raf=requestAnimationFrame(step)};raf=requestAnimationFrame(step)}
+  const step=ms=>{const t=still.matches?(Math.floor(ms/2500)%2):window.EXLIB.phase(ms);for(const s of figs)if(s.isConnected)s.innerHTML=window.EXLIB.render(s.dataset.fig,t,Number(s.dataset.vi)||0);raf=requestAnimationFrame(step)};raf=requestAnimationFrame(step)}
+
+/* ---------- экран не гаснет во время тренировки ---------- */
+let wl=null,wlWant=false,wlT=0,wlTold=false;
+async function wakeOn(){wlWant=true;clearTimeout(wlT);wlT=setTimeout(wakeOff,25*60e3);
+  if(wl||!("wakeLock" in navigator)||document.visibilityState!=="visible")return;
+  try{wl=await navigator.wakeLock.request("screen");wl.addEventListener("release",()=>{wl=null});if(!wlTold){wlTold=true;toast("Экран не погаснет до конца тренировки")}}catch(e){}}
+function wakeOff(){wlWant=false;clearTimeout(wlT);if(wl){wl.release().catch(()=>{});wl=null}}
 
 /* ---------- rest timer ---------- */
 let rest={end:0,total:0,iv:0};
@@ -127,16 +136,17 @@ $("#v-workout").addEventListener("click",ev=>{
   if(b.dataset.day){day=b.dataset.day;open.clear();renderWorkout();scrollTo({top:0});return}
   if(b.dataset.feel){const d=dr();d.feel[b.dataset.feel]=d.feel[b.dataset.feel]===b.dataset.v?undefined:b.dataset.v;keepDraft();for(const x of b.parentNode.children)x.setAttribute("aria-pressed",d.feel[b.dataset.feel]===x.dataset.v);return}
   if(b.id==="finish")return finish();
-  if(b.id==="clearDay"){if(b.dataset.sure){delete draft[day];keepDraft();renderWorkout();toast("Черновик очищен")}else{b.dataset.sure=1;b.textContent="Точно очистить?"}return}
+  if(b.id==="clearDay"){if(b.dataset.sure){delete draft[day];keepDraft();wakeOff();renderWorkout();toast("Черновик очищен")}else{b.dataset.sure=1;b.textContent="Точно очистить?"}return}
   const card=b.closest("[data-ex]");if(!card)return;const e=exById(card.dataset.ex);if(!e)return;const alt=useAlt(e),a=advice(e,alt);
   if(b.dataset.act==="tech"){open.has(e.id)?open.delete(e.id):open.add(e.id);renderWorkout();return}
+  if(b.dataset.act==="view"){tview[alt?e.alt:e.id]=Number(b.dataset.vi);renderWorkout();return}
   if(b.dataset.act==="alt"){const d=dr();d.alt[e.id]=!alt;delete d.sets[e.id];keepDraft();renderWorkout();return}
   const row=b.closest("[data-row]");if(!row)return;const j=Number(row.dataset.row.split(":")[1]);
   if(b.dataset.act==="inc"||b.dataset.act==="dec"){const f=b.dataset.f,st=f==="w"?(e.step||2.5):1,cur=rowVal(e,j,a);let v=num(cur[f])+(b.dataset.act==="inc"?st:-st);v=Math.max(0,Math.round(v*100)/100);setRow(e,j,{[f]:v},a);row.querySelector(`input[data-f="${f}"]`).value=f==="w"?fmt(v):v;return}
   if(b.dataset.act==="ok"){const cur=rowVal(e,j,a),done=!cur.done,wi=row.querySelector('input[data-f="w"]');if(done&&wi&&!num(wi.value)){toast("Укажи вес");wi.focus();return}const v=setRow(e,j,{done,w:row.querySelector('input[data-f="w"]')?num(row.querySelector('input[data-f="w"]').value):"",r:num(row.querySelector('input[data-f="r"]').value)},a);
     row.classList.toggle("done",done);b.setAttribute("aria-pressed",done);
     if(done){const nx=row.nextElementSibling;if(nx&&!(dr().sets[e.id]||[])[j+1]&&e.step){const wi=nx.querySelector('input[data-f="w"]');if(wi)wi.value=fmt(v.w)}
-      startRest(e.rest||90)}
+      startRest(e.rest||90);wakeOn()}
   }
 });
 $("#v-workout").addEventListener("input",ev=>{
@@ -157,7 +167,7 @@ function finish(){
   if(cardio)s.cardio=cardio;if(Object.keys(feel).length)s.feel=feel;
   s._file=`sessions/${s.date}_${s.day}_${s.id}.json`;
   sessions.push(s);enqueue("put",s._file,s);delete draft[day];keepDraft();
-  day=nextDay();open.clear();stopRest();renderAll();scrollTo({top:0});toast(`Сохранено. Следующая — ${day}`);doSync();
+  day=nextDay();open.clear();stopRest();wakeOff();renderAll();scrollTo({top:0});toast(`Сохранено. Следующая — ${day}`);doSync();
 }
 
 /* ---------- log ---------- */
@@ -181,15 +191,32 @@ $("#v-log").addEventListener("click",ev=>{const b=ev.target.closest("[data-del]"
   const s=sessions.find(x=>x.id===id);if(!s)return;sessions=sessions.filter(x=>x.id!==id);removeRemote(s);renderAll();doSync()});
 
 /* ---------- measurements ---------- */
-const MF=[["weight","Вес, кг"],["waist","Талия, см"],["fat","Жир, %"],["visc","Висц. индекс"],["muscle","Мышцы, кг"]];
+const MW=[["weight","Вес, кг","Вес"],["waist","Талия, см","Талия"],["fat","Жир, %","Жир"],["visc","Висц. индекс","Висц."],["muscle","Мышцы, кг","Мышцы"],["rhr","Пульс покоя","Пульс"]];
+const MC=[["neck","Шея, см","Шея"],["hips","Бёдра (таз), см","Таз"],["chest","Грудь, см","Грудь"],["arm","Бицепс, см","Бицепс"],["thigh","Бедро, см","Бедро"]];
+const MF=[...MW,...MC];
+/* % жира по формуле ВМС США (мужчины): талия по пупку, шея под кадыком, рост */
+const navy=m=>{const h=num(plan.height),w=num(m.waist),n=num(m.neck);if(!h||!w||!n||w<=n)return null;return Math.round((495/(1.0324-.19077*Math.log10(w-n)+.15456*Math.log10(h))-450)*10)/10};
+const has=(m,F)=>F.some(([k])=>m[k]!=null&&m[k]!=="");
+function mTable(L,F,extra){
+  return`<div class="scroll"><table><thead><tr><th>Дата</th>${F.map(([,,t])=>`<th class="num">${t}</th>`).join("")}${extra?`<th class="num">${extra[0]}</th>`:""}<th></th></tr></thead><tbody>${L.map(m=>`<tr><td class="num">${esc(pd(m.date).toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"2-digit"}))}${m._synced?"":' <span class="tag">•</span>'}</td>${F.map(([k])=>`<td class="num">${m[k]!=null&&m[k]!==""?esc(fmt(m[k])):"—"}</td>`).join("")}${extra?`<td class="num">${extra[1](m)??"—"}</td>`:""}<td><button class="sm" data-mdel="${esc(m.id)}">${pendingDel===m.id?"Точно?":"×"}</button></td></tr>`).join("")}</tbody></table></div>`}
 function renderMeas(){
   const L=[...meas].sort((a,b)=>a.date<b.date?1:-1);
-  let h=`<h2>Замеры</h2><div class="card"><p class="mute" style="margin:0 0 8px">Утром, натощак, после туалета. Талия — на уровне пупка, на выдохе.</p>
-    <div class="f2"><div><label for="m-date">Дата</label><input id="m-date" type="date" value="${today()}"></div>${MF.map(([k,l])=>`<div><label for="m-${k}">${l}</label><input id="m-${k}" inputmode="decimal"></div>`).join("")}</div>
+  const lastC=L.find(m=>has(m,MC)),days=lastC?Math.round((pd(today())-pd(lastC.date))/864e5):null;
+  const inp=([k,l])=>`<div><label for="m-${k}">${l}</label><input id="m-${k}" inputmode="decimal"></div>`;
+  let h=`<h2>Замеры</h2><div class="card">
+    <h3 class="mh" style="margin-top:0">Раз в неделю</h3><p class="mute" style="margin:0 0 8px">Утром, натощак, после туалета. Талия — по пупку, на спокойном выдохе. Пульс — сразу после пробуждения, лёжа, за 1 минуту.</p>
+    <div class="f2"><div><label for="m-date">Дата</label><input id="m-date" type="date" value="${today()}"></div>${MW.map(inp).join("")}</div>
+    <h3 class="mh">Обхваты, раз в 2 недели${days!=null?` <span class="mute">· последний ${days?days+" дн. назад":"сегодня"}</span>`:""}</h3>
+    <p class="mute" style="margin:0 0 8px">Шея — под кадыком. Таз — по самой выступающей части ягодиц. Грудь — по соскам, на выдохе. Бицепс — напряжённый, в самом толстом месте, правая рука. Бедро — под ягодицей, правая нога. Лента плотно, без утягивания.</p>
+    <div class="f2">${MC.map(inp).join("")}</div>
     <button class="big" id="m-save">Сохранить замер</button></div>`;
+  const LW=L.filter(m=>has(m,MW)),LC=L.filter(m=>has(m,MC));
   if(L.length){
-    h+=`<div class="scroll" style="margin-top:12px"><table><thead><tr><th>Дата</th>${MF.map(([,l])=>`<th class="num">${l.split(",")[0]}</th>`).join("")}<th></th></tr></thead><tbody>${L.map(m=>`<tr><td>${esc(pd(m.date).toLocaleDateString("ru-RU",{day:"numeric",month:"short",year:"2-digit"}))}${m._synced?"":' <span class="tag">•</span>'}</td>${MF.map(([k])=>`<td class="num">${m[k]!=null&&m[k]!==""?esc(fmt(m[k])):"—"}</td>`).join("")}<td><button class="sm" data-mdel="${esc(m.id)}">${pendingDel===m.id?"Точно?":"×"}</button></td></tr>`).join("")}</tbody></table></div>`;
-    const w=L.filter(m=>m.weight);if(w.length>1)h+=`<p class="mute">Вес: ${fmt(w[w.length-1].weight)} → ${fmt(w[0].weight)} кг (${fmt(Math.round((w[0].weight-w[w.length-1].weight)*10)/10)}).</p>`;
+    if(LW.length){h+=`<h3 class="mh">Вес и весы</h3>`+mTable(LW,MW);
+      const w=LW.filter(m=>m.weight);if(w.length>1)h+=`<p class="mute">Вес: ${fmt(w[w.length-1].weight)} → ${fmt(w[0].weight)} кг (${fmt(Math.round((w[0].weight-w[w.length-1].weight)*10)/10)}).</p>`;
+      const t=LW.filter(m=>m.waist);if(t.length>1)h+=`<p class="mute">Талия: ${fmt(t[t.length-1].waist)} → ${fmt(t[0].waist)} см.</p>`}
+    if(LC.length){h+=`<h3 class="mh">Обхваты</h3>`+mTable(LC,MC,["Жир ВМС",m=>{const v=navy(m);return v==null?null:fmt(v)+" %"}]);
+      h+=`<p class="mute">«Жир ВМС» — % жира по талии, шее и росту (формула ВМС США). Нужен, чтобы сверять с весами: им точность ±3–5 %. Считается, если в одном замере есть и талия, и шея.</p>`}
   }else h+=`<div class="empty">Замеров пока нет.</div>`;
   $("#v-meas").innerHTML=h;
 }
@@ -270,7 +297,7 @@ function renderAll(fromSync){renderHeader();
 document.querySelector("nav.tabs").addEventListener("click",ev=>{const b=ev.target.closest("button");if(b){show(b.dataset.v);scrollTo({top:0})}});
 $("#pill").onclick=()=>show("more");
 addEventListener("online",doSync);
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){doSync();if(!$("#rest").hidden)tickRest()}});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){doSync();if(!$("#rest").hidden)tickRest();if(wlWant)wakeOn()}});
 
 if("serviceWorker" in navigator){
   const had=!!navigator.serviceWorker.controller;
