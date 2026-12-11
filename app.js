@@ -1,5 +1,5 @@
 (()=>{
-const VERSION="1.2.2";
+const VERSION="1.3.0";
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=n=>(n===""||n==null)?"":String(Math.round(Number(n)*100)/100).replace(".",",");
@@ -91,7 +91,7 @@ function nextFrom(from){const d=dr(),O=exOrder(),todo=k=>k!==from&&!stDone(k)&&!
 const goNext=(from=curStep())=>setCur(nextFrom(from));
 let walkOpen=false;
 const D3={lp:"lp",lat:"pd",pd:"pd",cp:"cp",pec:"pec",lc:"lc",gb:"gb",dbg:"dbg",row:"row",hyp:"hyp",le:"le",abd:"abd",lr:"lr",bdg:"bdg",st:"st"};
-const d3=id=>D3[id]?"proto3d/?ex="+D3[id]:"";
+const d3=id=>D3[id]?"proto3d/?embed=1&ex="+D3[id]:"";
 function exCard(e,i){
   const alt=useAlt(e),id=alt?e.alt:e.id,a=advice(e,alt),ns=setsFor(e),rr=e.lo===e.hi?e.lo:e.lo+"–"+e.hi,isOpen=open.has(e.id),d=dr(),sk=d.skip[e.id];
   let rows="";
@@ -109,7 +109,7 @@ function exCard(e,i){
     ${d.busy[e.id]&&!all?`<p class="pnote">Был занят — вернулись к нему.</p>`:""}
     <div class="hint"${a.warn?' style="background:color-mix(in srgb,var(--warn) 20%,transparent)"':""}>${esc(a.txt)}</div>
     ${e.note?`<p class="pnote">${esc(e.note)}</p>`:""}
-    <div class="btns"><button class="sm" data-act="tech" aria-expanded="${isOpen}">Техника</button>${d3(id)?`<a class="sm" href="${d3(id)}" target="_blank" rel="noopener">3D</a>`:""}${e.alt?`<button class="sm" data-act="alt">${alt?"Вернуть: "+esc(exName(e,false)):"Заменить на: "+esc(exName(e,true))}</button>`:""}</div>
+    <div class="btns"><button class="sm" data-act="tech" aria-expanded="${isOpen}">Техника</button>${e.alt?`<button class="sm" data-act="alt">${alt?"Вернуть: "+esc(exName(e,false)):"Заменить на: "+esc(exName(e,true))}</button>`:""}</div>
     ${isOpen?techHTML(id):""}<div>${rows}</div>${nav}</article>`;
 }
 const cardioFields=(c,p)=>`<div class="f2" style="margin-top:8px">${[["min","Минут","numeric"],["sp","Скорость, км/ч","decimal"],["inc","Наклон","decimal"],["hr","Пульс макс.","numeric"]].map(([k,l,m])=>`<div><label for="${p}-${k}">${l}</label><input id="${p}-${k}" ${p==="c"?`data-c="${k}"`:""} inputmode="${m}" value="${esc(c[k]||"")}"></div>`).join("")}</div>`;
@@ -146,9 +146,20 @@ function renderWorkout(){
   const c=$("#v-workout .st.cur");if(c){const p=c.parentNode;p.scrollLeft=c.offsetLeft-(p.clientWidth-c.offsetWidth)/2}
   animate();
 }
-function techHTML(id){const e=LIB[id];if(!e)return"";const V=window.EXLIB.views(id),vi=Math.min(tview[id]||0,V.length-1),v=V[vi];
+function techHTML(id){const e=LIB[id];if(!e)return"";
+  const src=navigator.onLine!==false&&d3(id);   // есть 3D и сеть — модель прямо здесь; без сети — схема
+  if(src)return`<div class="tech">${v3HTML(src,"3D: "+e.name)}${e.work?`<p class="work"><i></i>Работают: ${esc(e.work)}</p>`:""}<ol>${e.steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ol><b>Частые ошибки</b><ul>${e.errors.map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>`;const V=window.EXLIB.views(id),vi=Math.min(tview[id]||0,V.length-1),v=V[vi];
   const sw=V.length>1?`<div class="seg" role="group" aria-label="Ракурс">${V.map((x,i)=>`<button data-act="view" data-vi="${i}" aria-pressed="${i===vi}">${esc(x.label)}</button>`).join("")}</div>`:"";
   return`<div class="tech">${sw}<svg viewBox="0 0 240 180" data-fig="${id}" data-vi="${vi}" role="img" aria-label="Схема: ${esc(e.name)}, вид ${esc(v.label.toLowerCase())}">${window.EXLIB.render(id,0,vi)}</svg>${V.length>1?"":`<div class="cap">Вид ${esc(v.label.toLowerCase())}</div>`}${v.note?`<p class="vnote">${esc(v.note)}</p>`:""}${e.work?`<p class="work"><i></i>Работают: ${esc(e.work)}</p>`:""}<ol>${e.steps.map(s=>`<li>${esc(s)}</li>`).join("")}</ol><b>Частые ошибки</b><ul>${e.errors.map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>`}
+/* ---------- 3D: встроенная модель и полный экран ---------- */
+const v3HTML=(src,title)=>`<div class="v3d"><iframe src="${esc(src)}" title="${esc(title)}"></iframe><button class="v3fs" data-v3fs aria-label="На весь экран">⛶</button></div>`;
+function v3set(w,on){w.classList.toggle("fs",on);document.body.classList.toggle("v3lock",on);const b=w.querySelector(".v3fs");b.textContent=on?"✕":"⛶";b.setAttribute("aria-label",on?"Свернуть":"На весь экран");if(!on&&w.dataset.tmp)w.remove()}
+function v3open(w){v3set(w,true);history.pushState({v3:1},"")}
+function v3close(){if(history.state&&history.state.v3)history.back();else{const w=document.querySelector(".v3d.fs");if(w)v3set(w,false)}}
+addEventListener("popstate",()=>{const w=document.querySelector(".v3d.fs");if(w)v3set(w,false)});   // «Назад» на телефоне сворачивает
+document.addEventListener("click",ev=>{const b=ev.target.closest("[data-v3fs],[data-v3]");if(!b)return;
+  if(b.dataset.v3){const w=document.createElement("div");w.innerHTML=v3HTML(b.dataset.v3,b.textContent);const el=w.firstChild;el.dataset.tmp=1;document.body.append(el);v3open(el);return}
+  const w=b.closest(".v3d");w.classList.contains("fs")?v3close():v3open(w)});
 let raf=0;const still=matchMedia("(prefers-reduced-motion: reduce)");
 function animate(){cancelAnimationFrame(raf);const figs=[...document.querySelectorAll("svg[data-fig]")];if(!figs.length)return;
   const step=ms=>{const t=still.matches?(Math.floor(ms/2500)%2):window.EXLIB.phase(ms);for(const s of figs)if(s.isConnected)s.innerHTML=window.EXLIB.render(s.dataset.fig,t,Number(s.dataset.vi)||0);raf=requestAnimationFrame(step)};raf=requestAnimationFrame(step)}
@@ -300,7 +311,7 @@ function renderMore(){
   if(g&&g.rows)h+=`<div class="scroll"><table><thead><tr>${g.head.map(x=>`<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${g.rows.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${g.note?`<p class="mute">${esc(g.note)}</p>`:""}`;
   h+=`<h3 style="margin-top:16px">Правила</h3><ol class="rules">${(plan.rules||DEF.rules).map(r=>`<li>${esc(r)}</li>`).join("")}</ol>`;
   if(plan.updated)h+=`<p class="mute">План обновлён: ${esc(plan.updated)}</p>`;
-  h+=`<h2 style="margin-top:24px">3D: техника и мышцы</h2><div class="btns"><a class="sm" href="proto3d/" target="_blank" rel="noopener">Упражнения в 3D</a><a class="sm" href="proto3d/?mode=atlas" target="_blank" rel="noopener">Атлас мышц</a></div>`;
+  h+=`<h2 style="margin-top:24px">3D: техника и мышцы</h2><div class="btns"><button class="sm" data-v3="proto3d/">Упражнения в 3D</button><button class="sm" data-v3="proto3d/?mode=atlas">Атлас мышц</button></div>`;
   h+=`<h2 style="margin-top:24px">Синхронизация</h2><div class="card">
     <p class="mute" style="margin:0 0 8px">Записи копятся на телефоне и уходят в закрытый репозиторий GitHub, когда есть интернет. Оттуда же приходит план.</p>
     <div class="f2"><div><label for="s-owner">Владелец</label><input id="s-owner" value="${esc(cfg.owner)}" autocapitalize="off"></div><div><label for="s-repo">Репозиторий</label><input id="s-repo" value="${esc(cfg.repo)}" autocapitalize="off"></div></div>

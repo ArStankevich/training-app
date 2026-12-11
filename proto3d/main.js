@@ -1,5 +1,5 @@
 /* Демо: 3D-модель на тренажёре. Параметры URL: mode=atlas (режим «Атлас»: одна модель, мышцы по касанию; reg=id области из REGIONS),
-   ex=id из exercises.js, detail=muscle|lo|hi|real (по умолчанию muscle), lod=hi|std (вариант уровня «Мышцы», по умолчанию hi),
+   ex=id из exercises.js, embed=1 (встроено в приложение), debug=1 (счётчик кадров), отладка: detail=muscle|lo|hi|real, lod=hi|std,
    view=side|front|top|back (по умолчанию — основной ракурс упражнения), t=0..1, side=0|1 (сторона в упражнениях с чередованием), paused=1, bench=1, hl=группы через запятую */
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
@@ -7,7 +7,8 @@ import { Human, lerpPose } from './model.js';
 import { EXERCISES, MUSCLE_RU } from './exercises.js';
 
 const $ = s => document.querySelector(s);
-const qs = new URLSearchParams(location.search);
+const qs = new URLSearchParams(location.search), EMBED = qs.get('embed') === '1';
+document.body.classList.toggle('embed', EMBED); document.body.classList.toggle('debug', qs.get('debug') === '1');
 const state = {
   mode: 'ex', reg: null,                       // режим: 'ex' — упражнения, 'atlas' — атлас; reg — выбранная область атласа
   ex: qs.get('ex') in EXERCISES && qs.get('ex') !== 'atlas' ? qs.get('ex') : 'lp',
@@ -89,7 +90,9 @@ function setExercise(id, keepView, view) {
 // «Работают: …»; на уровне «Мышцы» — шкала цвета по длине
 function legend() {
   const m = muscles(cur.def), list = state.mode === 'atlas' ? '' : (m[state.detail] || m.hi).map(g => MUSCLE_RU[g] || g).join(', '), el = $('#legend');
-  el.hidden = !list; el.innerHTML = '<i></i>Работают: ' + list + (state.detail === 'muscle' ? '<span class="lg">растянута <b></b> сокращена</span>' : '');
+  const lg = state.detail === 'muscle' ? '<span class="lg">растянута <b></b> сокращена</span>' : '';
+  if (EMBED) { el.hidden = !lg || state.mode === 'atlas'; el.innerHTML = lg; return; }   // в приложении список «Работают» — в тексте под моделью
+  el.hidden = !list; el.innerHTML = '<i></i>Работают: ' + list + lg;
 }
 let loadSeq = 0;
 async function setDetail(d) {
@@ -102,7 +105,7 @@ async function setDetail(d) {
     $('#loading').hidden = true;
     if (seq !== loadSeq) return;                 // пока грузилось, выбрали другой уровень
   }
-  closeCard(); human.setDetail(d); $('#credits').hidden = !heavy; $('#lod').hidden = $('#mhint').hidden = human.detail !== 'muscle';
+  closeCard(); human.setDetail(d); $('#credits').hidden = !heavy; $('#mhint').hidden = human.detail !== 'muscle';
   if (cur) setExercise(state.ex, true);
   sync(); dirty = true;
 }
@@ -209,7 +212,6 @@ function sync() {
   for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === state.view);
   $('#pause').textContent = state.paused ? '▶ Пуск' : '❚❚ Пауза';
   $('#pause').setAttribute('aria-pressed', state.paused);
-  $('#lod').textContent = state.lod === 'hi' ? 'Детализация: высокая' : 'Детализация: стандарт'; $('#lod').setAttribute('aria-pressed', state.lod === 'hi');
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -219,7 +221,6 @@ document.addEventListener('click', e => {
   else if (b.dataset.face) face(b.dataset.face);
   else if (b.dataset.detail) setDetail(b.dataset.detail);
   else if (b.dataset.view) setView(b.dataset.view);
-  else if (b.id === 'lod') { state.lod = state.lod === 'hi' ? 'std' : 'hi'; setDetail('muscle'); }
   else if (b.id === 'pause') { state.paused = !state.paused; state.t = null; last = 0; sync(); }
   else if (b.id === 'mclose') closeCard();
   else if (b.id === 'mmore') toggleCard();

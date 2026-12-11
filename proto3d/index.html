@@ -31,9 +31,6 @@ body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system
 #loading::before{content:"";display:inline-block;width:14px;height:14px;margin-right:9px;vertical-align:-2px;border:2px solid var(--line);border-top-color:var(--mus);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 #credits{position:absolute;left:10px;top:calc(52px + env(safe-area-inset-top));font-size:11px;color:var(--mute)}#credits a{color:inherit}
-#lod{position:absolute;right:8px;top:calc(72px + env(safe-area-inset-top));font:600 12px system-ui,sans-serif;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--card) 82%,transparent);color:var(--ink);padding:6px 10px;min-height:32px;cursor:pointer}
-#lod[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.seg.d4 button{font-size:13px;padding:6px 2px}
 .chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent,#000 12px,#000 calc(100% - 28px),transparent)}
 .chips::-webkit-scrollbar{display:none}
 .chips button{flex:none;font:600 14px system-ui,sans-serif;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--ink);padding:6px 14px;min-height:44px;cursor:pointer;white-space:nowrap}
@@ -56,6 +53,13 @@ body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system
 .mex button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 #mnow{font-weight:600;color:light-dark(#b3141c,#ff8a8f)}
 [hidden]{display:none!important}
+body:not(.debug) #hud{display:none}
+/* embed=1: встроено в приложение (раздел «Техника»): одно упражнение, без переключателей режима и упражнений */
+body.embed #mode,body.embed #exs,body.embed .mex{display:none!important}
+body.embed #credits{top:calc(8px + env(safe-area-inset-top))}
+body.embed #mhint{top:calc(26px + env(safe-area-inset-top))}
+body.embed #legend .lg{margin-left:0}
+body.embed #panel{padding-top:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
 body.atlas .exonly,body:not(.atlas) .atonly{display:none!important}
 noscript,#err{padding:16px}
 </style>
@@ -64,7 +68,6 @@ noscript,#err{padding:16px}
 <body>
 <div id="stage"><canvas id="c" aria-label="3D-модель"></canvas><div id="hud"></div><div id="legend" class="exonly"></div>
   <div id="mode" class="seg" role="group" aria-label="Режим"><button data-mode="ex">Упражнения</button><button data-mode="atlas">Атлас</button></div>
-  <button id="lod" hidden>Детализация: стандарт</button>
   <button id="mhint" hidden>Что за мышца?</button>
   <div id="mcard" role="dialog" aria-label="Мышца" hidden><button id="mclose" aria-label="Закрыть">✕</button><div id="mbody"></div></div>
   <div id="loading" role="status" hidden>Загрузка модели…</div>
@@ -73,7 +76,6 @@ noscript,#err{padding:16px}
   <div id="regs" class="chips atonly" role="group" aria-label="Область тела"></div>
   <div class="seg atonly" role="group" aria-label="Сторона"><button data-face="front">Спереди</button><button data-face="back">Сзади</button><button data-face="left">Слева</button><button data-face="right">Справа</button></div>
   <div id="exs" class="chips exonly" role="group" aria-label="Упражнение"></div>
-  <div class="seg d4 exonly" role="group" aria-label="Детализация"><button data-detail="muscle">Мышцы</button><button data-detail="real">Реалистичный</button><button data-detail="hi">Детальный</button><button data-detail="lo">Простой</button></div>
   <div class="row exonly">
     <div class="seg" role="group" aria-label="Ракурс"><button data-view="side">Сбоку</button><button data-view="front">Спереди</button><button data-view="top">Сверху</button></div>
     <button id="pause">❚❚ Пауза</button>

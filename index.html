@@ -52,6 +52,12 @@ a.sm{display:inline-flex;align-items:center;justify-content:center;text-decorati
 .sm[aria-expanded=true]{background:var(--ink);color:var(--bg)}
 .tech{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;margin:4px 0 10px}
 .tech svg{width:100%;height:auto;aspect-ratio:4/3;display:block;max-height:300px}
+.v3d{position:relative;height:min(62vh,500px);margin:0 0 6px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
+.v3d iframe{display:block;width:100%;height:100%;border:0}
+.v3fs{position:absolute;z-index:2;top:6px;right:6px;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:color-mix(in srgb,var(--bg) 85%,transparent);color:var(--ink);font-size:20px;line-height:1;cursor:pointer}
+.v3d.fs{position:fixed;inset:0;z-index:200;height:auto;margin:0;border:0;border-radius:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.v3d.fs .v3fs{top:calc(6px + env(safe-area-inset-top))}
+body.v3lock{overflow:hidden}
 .tech .cap{font-size:13px;color:var(--mute);text-align:center}
 .tech .seg{margin-bottom:6px}.tech .seg button{min-height:40px;font-size:14px;padding:6px}
 .tech .vnote{font-size:14px;margin:6px 0 0}.tech .work{font-size:14px;margin:6px 0 0}.tech .work i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--mus);margin-right:6px;font-style:normal}
