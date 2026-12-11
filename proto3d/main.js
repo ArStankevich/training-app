@@ -1,0 +1,160 @@
+/* Демо: 3D-модель на тренажёре. Параметры URL: ex=lp|pd, detail=lo|hi, view=side|front|top, t=0..1, paused=1, bench=1 */
+import * as THREE from 'three';
+import { OrbitControls } from './vendor/OrbitControls.js';
+import { Human, lerpPose } from './model.js';
+import { EXERCISES, MUSCLE_RU } from './exercises.js';
+
+const $ = s => document.querySelector(s);
+const qs = new URLSearchParams(location.search);
+const state = {
+  ex: qs.get('ex') in EXERCISES ? qs.get('ex') : 'lp',
+  detail: qs.get('detail') === 'hi' ? 'hi' : 'lo',
+  view: ['side', 'front', 'top', 'back', 'q'].includes(qs.get('view')) ? qs.get('view') : 'side',
+  paused: qs.get('paused') === '1',
+  t: qs.has('t') ? Math.min(1, Math.max(0, +qs.get('t') || 0)) : null,
+};
+
+const ZOOM = +qs.get('zoom') || 1, EXTRA_VIEWS = { back: [0.35, 0.12, -1], q: [-0.75, 0.3, 0.8] }; // отладочные ракурсы
+// отладка: pose={"spine":[30]} — поправка позы, theme=dark|light
+const POSE = qs.get('pose') ? JSON.parse(qs.get('pose')) : null;
+if (qs.get('theme')) document.documentElement.style.colorScheme = qs.get('theme');
+const canvas = $('#c'), stageEl = $('#stage');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 40);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8c867e, 1.55));
+const sun = new THREE.DirectionalLight(0xfff6ea, 2.3); scene.add(sun, sun.target);
+
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.12; controls.enablePan = false;
+controls.minDistance = 1.2; controls.maxDistance = 14; controls.maxPolarAngle = Math.PI * 0.53;
+
+// мягкая «тень» под тренажёром
+const shadow = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const x = cv.getContext('2d'), gr = x.createRadialGradient(64, 64, 4, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(0,0,0,.34)'); gr.addColorStop(0.55, 'rgba(0,0,0,.16)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.002; scene.add(m); return m;
+})();
+
+const human = new Human(); scene.add(human.group);
+const built = {};       // тренажёры и позы строятся один раз
+let cur = null, dirty = true, camTween = null;
+
+function setExercise(id) {
+  state.ex = id; const def = EXERCISES[id];
+  if (!built[id]) { const m = def.machine(); built[id] = { m, poses: def.poses(m) }; scene.add(m.group); }
+  for (const k in built) built[k].m.group.visible = k === id;
+  cur = { def, ...built[id] };
+  const f = def.frame; shadow.position.set(f.c[0], 0.002, f.c[2]); shadow.scale.set(f.size[0] * 1.7, f.size[2] * 1.35, 1);
+  human.highlight(def.muscles);
+  legend();
+  setView(state.view, true); sync(); dirty = true;
+}
+function legend() {
+  const list = cur.def.muscles[state.detail].map(g => MUSCLE_RU[g]).join(', '), el = $('#legend');
+  el.hidden = !list; el.innerHTML = '<i></i>Работают: ' + list;
+}
+function setDetail(d) {
+  state.detail = d; human.setDetail(d);
+  if (cur) legend();
+  sync(); dirty = true;
+}
+// расстояние, с которого габарит упражнения целиком помещается в кадр
+function fit(dirArr) {
+  const f = cur.def.frame, c = new THREE.Vector3(f.c[0], f.c[1] + (+qs.get('cy') || 0), f.c[2]), dir = new THREE.Vector3(...dirArr).normalize();
+  const m = new THREE.Matrix4().lookAt(dir, new THREE.Vector3(), new THREE.Vector3(0, 1, 0));
+  const rx = new THREE.Vector3().setFromMatrixColumn(m, 0), ry = new THREE.Vector3().setFromMatrixColumn(m, 1);
+  const tv = Math.tan(camera.fov * Math.PI / 360), th = tv * camera.aspect; let dist = 0;
+  for (let i = 0; i < 8; i++) {
+    const p = new THREE.Vector3((i & 1 ? 0.5 : -0.5) * f.size[0], (i & 2 ? 0.5 : -0.5) * f.size[1], (i & 4 ? 0.5 : -0.5) * f.size[2]);
+    dist = Math.max(dist, p.dot(dir) + Math.abs(p.dot(rx)) / th, p.dot(dir) + Math.abs(p.dot(ry)) / tv);
+  }
+  return { pos: c.clone().addScaledVector(dir, dist * 1.04 / ZOOM), target: c };
+}
+function setView(v, instant) {
+  state.view = v; const to = fit(cur.def.views[v] || EXTRA_VIEWS[v]);
+  if (instant) { camera.position.copy(to.pos); controls.target.copy(to.target); controls.update(); camTween = null; }
+  else camTween = { p0: camera.position.clone(), t0: controls.target.clone(), ...to, s: performance.now() };
+  sync(); dirty = true;
+}
+function sync() {
+  for (const b of document.querySelectorAll('[data-ex]')) b.setAttribute('aria-pressed', b.dataset.ex === state.ex);
+  for (const b of document.querySelectorAll('[data-detail]')) b.setAttribute('aria-pressed', b.dataset.detail === state.detail);
+  for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === state.view);
+  $('#pause').textContent = state.paused ? '▶ Пуск' : '❚❚ Пауза';
+  $('#pause').setAttribute('aria-pressed', state.paused);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.ex) setExercise(b.dataset.ex);
+  else if (b.dataset.detail) setDetail(b.dataset.detail);
+  else if (b.dataset.view) setView(b.dataset.view);
+  else if (b.id === 'pause') { state.paused = !state.paused; state.t = null; last = 0; sync(); }
+});
+controls.addEventListener('change', () => { dirty = true; });
+controls.addEventListener('start', () => { camTween = null; });
+
+function resize() {
+  const w = stageEl.clientWidth, h = stageEl.clientHeight; if (!w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); dirty = true;
+}
+new ResizeObserver(resize).observe(stageEl);
+
+/* цикл 3.4 с: пауза — движение — пауза — возврат */
+const CYCLE = 3.4, HOLD = 0.25, MOVE = (CYCLE - 2 * HOLD) / 2;
+const ease = x => x * x * x * (x * (6 * x - 15) + 10);
+function phase(sec) {
+  const s = sec % CYCLE;
+  if (s < HOLD) return 0; if (s < HOLD + MOVE) return ease((s - HOLD) / MOVE);
+  if (s < 2 * HOLD + MOVE) return 1; return 1 - ease((s - 2 * HOLD - MOVE) / MOVE);
+}
+let clock = 0, last = 0, raf = 0, frames = 0, fpsT = 0, lastT = -1;
+function apply(t) {
+  if (t === lastT) return; lastT = t;
+  const p = lerpPose(cur.poses[0], cur.poses[1], t);
+  human.setPose(POSE ? { ...p, ...POSE } : p); cur.m.update(t); dirty = true;
+}
+function frame(now) {
+  raf = requestAnimationFrame(frame);
+  const dt = last ? Math.min(0.1, (now - last) / 1000) : 0; last = now;
+  if (!state.paused) clock += dt;
+  apply(state.t != null ? state.t : phase(clock));
+  if (camTween) {
+    const k = Math.min(1, (now - camTween.s) / 450), e = ease(k);
+    camera.position.lerpVectors(camTween.p0, camTween.pos, e); controls.target.lerpVectors(camTween.t0, camTween.target, e);
+    if (k >= 1) camTween = null; dirty = true;
+  }
+  controls.update();
+  if (!dirty) return; dirty = false;
+  sun.position.copy(camera.position).add(new THREE.Vector3(1.5, 4, 1)); sun.target.position.copy(controls.target);
+  renderer.render(scene, camera);
+  frames++; if (now - fpsT >= 1000) {
+    $('#hud').textContent = `${Math.round(frames * 1000 / (now - fpsT))} к/с · ${Math.round(renderer.info.render.triangles / 100) / 10}k тр.`;
+    frames = 0; fpsT = now;
+  }
+}
+function start() { if (!raf && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } }
+function stop() { cancelAnimationFrame(raf); raf = 0; }
+document.addEventListener('visibilitychange', () => document.hidden ? stop() : start());
+
+human.setDetail(state.detail);
+resize(); setExercise(state.ex);
+apply(state.t ?? 0); controls.update();
+sun.position.copy(camera.position).add(new THREE.Vector3(1.5, 4, 1)); sun.target.position.copy(controls.target);
+renderer.render(scene, camera);
+const info = { tris: renderer.info.render.triangles, calls: renderer.info.render.calls, human: human.triangles(), flex: human.ikFlex };
+if (qs.get('bench') === '1') {           // грубая оценка: мс на кадр с gl.finish()
+  const gl = renderer.getContext(), N = 40, t0 = performance.now();
+  for (let i = 0; i < N; i++) { apply(phase(i / N * CYCLE)); renderer.render(scene, camera); gl.finish(); }
+  info.msPerFrame = +((performance.now() - t0) / N).toFixed(2);
+  info.gpu = (() => { const e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?'; })();
+  apply(state.t ?? 0); dirty = true;
+}
+document.documentElement.dataset.info = JSON.stringify(info);
+$('#hud').textContent = `${Math.round(info.tris / 100) / 10}k тр.`;
+window.proto3d = { human, state, info, setExercise, setDetail, setView };
+start();

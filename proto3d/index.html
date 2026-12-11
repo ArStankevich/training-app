@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>3D-модель — прототип</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f7,#121315);--ink:light-dark(#15171a,#eceef1);--mute:light-dark(#5b616b,#a3a9b3);--line:light-dark(#dfe2e6,#2c2f35);--card:light-dark(#ffffff,#1b1d21);--mus:#e2353f}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;height:100dvh;overflow:hidden;-webkit-tap-highlight-color:transparent}
+#stage{position:relative;flex:1;min-height:0;background:radial-gradient(120% 90% at 50% 35%,light-dark(#ffffff,#22252b),var(--bg))}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hud{position:absolute;top:calc(8px + env(safe-area-inset-top));right:10px;font:12px ui-monospace,monospace;color:var(--mute)}
+#legend{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);font-size:14px;font-weight:600;padding:4px 10px;border-radius:999px;background:color-mix(in srgb,var(--card) 82%,transparent)}
+#legend i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--mus);margin-right:7px}
+#panel{background:var(--card);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:grid;gap:8px}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{flex:1;font:600 14px system-ui,sans-serif;border:0;background:transparent;color:var(--ink);padding:6px 6px;min-height:44px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.row{display:flex;gap:8px}.row .seg{flex:1}
+#pause{font:600 14px system-ui,sans-serif;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);min-height:44px;min-width:104px;cursor:pointer}
+#pause[aria-pressed=true]{background:var(--mus);border-color:var(--mus);color:#fff}
+noscript,#err{padding:16px}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="stage"><canvas id="c" aria-label="3D-модель упражнения"></canvas><div id="hud"></div><div id="legend"></div></div>
+<div id="panel">
+  <div class="seg" role="group" aria-label="Упражнение"><button data-ex="lp">Жим ногами</button><button data-ex="pd">Тяга верхнего блока</button></div>
+  <div class="seg" role="group" aria-label="Детализация"><button data-detail="lo">Простой</button><button data-detail="hi">Детальный</button></div>
+  <div class="row">
+    <div class="seg" role="group" aria-label="Ракурс"><button data-view="side">Сбоку</button><button data-view="front">Спереди</button><button data-view="top">Сверху</button></div>
+    <button id="pause">❚❚ Пауза</button>
+  </div>
+</div>
+<script>addEventListener('error',e=>{const d=document.getElementById('legend');if(d)d.textContent='Ошибка: '+(e.message||e.type)});</script>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
