@@ -23,15 +23,22 @@ body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system
 .row{display:flex;gap:8px}.row .seg{flex:1}
 #pause{font:600 14px system-ui,sans-serif;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);min-height:44px;min-width:104px;cursor:pointer}
 #pause[aria-pressed=true]{background:var(--mus);border-color:var(--mus);color:#fff}
+#loading{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:600;padding:10px 16px;border-radius:12px;background:color-mix(in srgb,var(--card) 90%,transparent);box-shadow:0 2px 12px rgba(0,0,0,.18)}
+#loading::before{content:"";display:inline-block;width:14px;height:14px;margin-right:9px;vertical-align:-2px;border:2px solid var(--line);border-top-color:var(--mus);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#credits{position:absolute;left:10px;top:calc(26px + env(safe-area-inset-top));font-size:11px;color:var(--mute)}#credits a{color:inherit}
+[hidden]{display:none!important}
 noscript,#err{padding:16px}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
-<div id="stage"><canvas id="c" aria-label="3D-модель упражнения"></canvas><div id="hud"></div><div id="legend"></div></div>
+<div id="stage"><canvas id="c" aria-label="3D-модель упражнения"></canvas><div id="hud"></div><div id="legend"></div>
+  <div id="loading" role="status" hidden>Загрузка модели…</div>
+  <div id="credits" hidden>Модель: MakeHuman, Z-Anatomy, BodyParts3D · <a href="./assets/CREDITS.md">лицензии</a></div></div>
 <div id="panel">
   <div class="seg" role="group" aria-label="Упражнение"><button data-ex="lp">Жим ногами</button><button data-ex="pd">Тяга верхнего блока</button></div>
-  <div class="seg" role="group" aria-label="Детализация"><button data-detail="lo">Простой</button><button data-detail="hi">Детальный</button></div>
+  <div class="seg" role="group" aria-label="Детализация"><button data-detail="lo">Простой</button><button data-detail="hi">Детальный</button><button data-detail="real">Реалистичный</button></div>
   <div class="row">
     <div class="seg" role="group" aria-label="Ракурс"><button data-view="side">Сбоку</button><button data-view="front">Спереди</button><button data-view="top">Сверху</button></div>
     <button id="pause">❚❚ Пауза</button>

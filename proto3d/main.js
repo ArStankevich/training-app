@@ -1,4 +1,4 @@
-/* Демо: 3D-модель на тренажёре. Параметры URL: ex=lp|pd, detail=lo|hi, view=side|front|top, t=0..1, paused=1, bench=1 */
+/* Демо: 3D-модель на тренажёре. Параметры URL: ex=lp|pd|st, detail=lo|hi|real, view=side|front|top|back, t=0..1, paused=1, bench=1, hl=группы через запятую */
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { Human, lerpPose } from './model.js';
@@ -8,7 +8,7 @@ const $ = s => document.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const state = {
   ex: qs.get('ex') in EXERCISES ? qs.get('ex') : 'lp',
-  detail: qs.get('detail') === 'hi' ? 'hi' : 'lo',
+  detail: ['hi', 'real'].includes(qs.get('detail')) ? qs.get('detail') : 'lo',
   view: ['side', 'front', 'top', 'back', 'q'].includes(qs.get('view')) ? qs.get('view') : 'side',
   paused: qs.get('paused') === '1',
   t: qs.has('t') ? Math.min(1, Math.max(0, +qs.get('t') || 0)) : null,
@@ -44,23 +44,35 @@ const human = new Human(); scene.add(human.group);
 const built = {};       // тренажёры и позы строятся один раз
 let cur = null, dirty = true, camTween = null;
 
-function setExercise(id) {
-  state.ex = id; const def = EXERCISES[id];
-  if (!built[id]) { const m = def.machine(); built[id] = { m, poses: def.poses(m) }; scene.add(m.group); }
-  for (const k in built) built[k].m.group.visible = k === id;
-  cur = { def, ...built[id] };
+const HL = qs.get('hl') ? qs.get('hl').split(',') : null; // отладка: подсветить заданные группы
+const muscles = def => HL ? { lo: HL, hi: HL } : def.muscles;
+// тренажёр строится под пропорции модели: у процедурной и реалистичной они немного разные
+function setExercise(id, keepView) {
+  state.ex = id; const def = EXERCISES[id], key = id + (human.dim.real ? ':real' : '');
+  if (!built[key]) { const m = def.machine(human.dim); built[key] = { m, poses: def.poses(m) }; scene.add(m.group); }
+  for (const k in built) built[k].m.group.visible = k === key;
+  cur = { def, ...built[key] };
   const f = def.frame; shadow.position.set(f.c[0], 0.002, f.c[2]); shadow.scale.set(f.size[0] * 1.7, f.size[2] * 1.35, 1);
-  human.highlight(def.muscles);
-  legend();
-  setView(state.view, true); sync(); dirty = true;
+  human.highlight(muscles(def));
+  legend(); lastT = -1;
+  if (!keepView) setView(state.view, true); sync(); dirty = true;
 }
 function legend() {
-  const list = cur.def.muscles[state.detail].map(g => MUSCLE_RU[g]).join(', '), el = $('#legend');
+  const m = muscles(cur.def), list = (m[state.detail] || m.hi).map(g => MUSCLE_RU[g] || g).join(', '), el = $('#legend');
   el.hidden = !list; el.innerHTML = '<i></i>Работают: ' + list;
 }
-function setDetail(d) {
-  state.detail = d; human.setDetail(d);
-  if (cur) legend();
+let loadSeq = 0;
+async function setDetail(d) {
+  const seq = ++loadSeq; state.detail = d; sync();
+  if (d === 'real' && !human.real) {             // тело ~несколько МБ — грузим при первом выборе
+    $('#loading').hidden = false;
+    try { await human.loadReal('./assets/'); }
+    catch (e) { console.error(e); $('#loading').textContent = 'Не удалось загрузить модель'; setTimeout(() => { $('#loading').hidden = true; $('#loading').textContent = 'Загрузка модели…'; }, 2500); if (seq === loadSeq) setDetail('hi'); return; }
+    $('#loading').hidden = true;
+    if (seq !== loadSeq) return;                 // пока грузилось, выбрали другой уровень
+  }
+  human.setDetail(d); $('#credits').hidden = d !== 'real';
+  if (cur) setExercise(state.ex, true);
   sync(); dirty = true;
 }
 // расстояние, с которого габарит упражнения целиком помещается в кадр
@@ -141,12 +153,14 @@ function start() { if (!raf && !document.hidden) { last = 0; raf = requestAnimat
 function stop() { cancelAnimationFrame(raf); raf = 0; }
 document.addEventListener('visibilitychange', () => document.hidden ? stop() : start());
 
+const want = state.detail; state.detail = want === 'real' ? 'lo' : want;
 human.setDetail(state.detail);
 resize(); setExercise(state.ex);
+if (want === 'real') { apply(state.t ?? 0); controls.update(); renderer.render(scene, camera); await setDetail('real'); }
 apply(state.t ?? 0); controls.update();
 sun.position.copy(camera.position).add(new THREE.Vector3(1.5, 4, 1)); sun.target.position.copy(controls.target);
 renderer.render(scene, camera);
-const info = { tris: renderer.info.render.triangles, calls: renderer.info.render.calls, human: human.triangles(), flex: human.ikFlex };
+const info = { detail: human.detail, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, human: human.triangles(), flex: human.ikFlex };
 if (qs.get('bench') === '1') {           // грубая оценка: мс на кадр с gl.finish()
   const gl = renderer.getContext(), N = 40, t0 = performance.now();
   for (let i = 0; i < N; i++) { apply(phase(i / N * CYCLE)); renderer.render(scene, camera); gl.finish(); }

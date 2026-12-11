@@ -1,4 +1,5 @@
-/* Тренажёры из примитивов. Каждый: { group, update(t), anchors(t) } — t∈[0,1] между ключевыми позами. */
+/* Тренажёры из примитивов. Каждый: { group, update(t), anchors(t) } — t∈[0,1] между ключевыми позами.
+   Размеры подгоняются под пропорции модели (dim): у процедурной и реалистичной они немного разные. */
 import * as THREE from 'three';
 import { DIM } from './model.js';
 
@@ -27,25 +28,26 @@ function roller(a, b, r, m, parent) {
 }
 
 /* ---------- Жим ногами 45° ---------- */
-export function legPress() {
+export function legPress(dim = DIM) {
   const g = new THREE.Group();
-  const P = [0, 0.40, 0], REC = 55;               // таз и наклон спинки от вертикали
+  const P = [0, 0.40 + dim.seat - 0.125, 0], REC = 55; // таз и наклон спинки от вертикали
   const u = [0, Math.SQRT1_2, Math.SQRT1_2], n = [0, Math.SQRT1_2, -Math.SQRT1_2]; // вдоль рельс / поперёк
-  const hipY = P[1] + DIM.hip[1] * Math.cos(REC * D), hipZ = -DIM.hip[1] * Math.sin(REC * D);
-  const C = 0.02, S0 = 0.86, S1 = 0.63, FX = 0.14; // линия голеностопа и ход платформы
+  const hz = dim.hip[2] || 0, hipY = P[1] + dim.hip[1] * Math.cos(REC * D) + hz * Math.sin(REC * D), hipZ = -dim.hip[1] * Math.sin(REC * D) + hz * Math.cos(REC * D);
+  const reach = f => Math.sqrt(dim.thigh ** 2 + dim.shin ** 2 + 2 * dim.thigh * dim.shin * Math.cos(f * D)); // бедро—голеностоп при сгибе колена f°
+  const C = 0.02, S0 = reach(17), S1 = reach(87), FX = dim.hip[0] + 0.048; // линия голеностопа и ход платформы
   const O = [0, hipY + C * n[1], hipZ + C * n[2]];
   const along = (s, k = 0) => [0, O[1] + s * u[1] + k * n[1], O[2] + s * u[2] + k * n[2]];
-  const sole = t => along(S0 + (S1 - S0) * t + DIM.sole);
+  const sole = t => along(S0 + (S1 - S0) * t + dim.sole);
 
   // спинка и сиденье
   const body = new THREE.Group(); body.position.set(...P); body.rotation.x = -REC * D; g.add(body);
-  box(0.44, 0.90, 0.07, M.pad, [0, 0.37, -0.185], body);
-  box(0.30, 0.86, 0.04, M.frame, [0, 0.37, -0.24], body);
-  const seat = new THREE.Group(); seat.position.set(0, P[1] - 0.162, -0.005); seat.rotation.x = -15 * D; g.add(seat);
+  box(0.44, 0.90, 0.07, M.pad, [0, 0.37, -dim.back - 0.035], body);
+  box(0.30, 0.86, 0.04, M.frame, [0, 0.37, -dim.back - 0.09], body);
+  const seat = new THREE.Group(); seat.position.set(0, P[1] - dim.seat - 0.037, -0.005); seat.rotation.x = -15 * D; g.add(seat);
   box(0.44, 0.07, 0.38, M.pad, [0, -0.035, 0.12], seat);
   box(0.30, 0.04, 0.36, M.frame, [0, -0.09, 0.12], seat);
   // рукоятки у сиденья
-  const HG = [0.27, 0.33, 0.04];
+  const HG = [dim.hip[0] + 0.178, P[1] - 0.07, 0.04];
   for (const s of [1, -1]) {
     rod([s * HG[0], HG[1], HG[2] - 0.075], [s * HG[0], HG[1], HG[2] + 0.075], 0.016, M.grip, g);
     rod([s * HG[0], HG[1], HG[2] - 0.075], [s * 0.2, 0.2, -0.02], 0.012, M.steel, g, 8);
@@ -89,16 +91,16 @@ export function legPress() {
 }
 
 /* ---------- Тяга верхнего блока ---------- */
-export function latPulldown() {
+export function latPulldown(dim = DIM) {
   const g = new THREE.Group();
-  const P = [0, 0.615, 0];
-  const G0 = [0, 1.775, 0.12], G1 = [0, 1.15, 0.10], GX = 0.075; // центр рукояти: верх / низ
+  const P = [0, dim.shin + dim.sole + 0.117, 0], SH = P[1] + dim.shoulderY, ARM = dim.upperArm + dim.forearm - dim.grip[1];
+  const G0 = [0, SH + ARM + 0.006, 0.12], G1 = [0, SH + 0.02, 0.10], GX = 0.075; // центр рукояти: верх (руки почти прямые) / низ (у верха груди)
   const TOP = 2.22, PZ = 0.10, CZ = 0.95;                         // высота блока, ось троса, колонна
   // сиденье
-  box(0.36, 0.06, 0.36, M.pad, [0, P[1] - 0.155, 0.03], g);
-  beam([0, 0.03, 0.03], [0, P[1] - 0.185, 0.03], 0.07, M.frame, g);
+  box(0.36, 0.06, 0.36, M.pad, [0, P[1] - dim.seat - 0.03, 0.03], g);
+  beam([0, 0.03, 0.03], [0, P[1] - dim.seat - 0.06, 0.03], 0.07, M.frame, g);
   // валики для бёдер
-  const RY = 0.672, RZ = 0.30;
+  const RY = P[1] + dim.thighTop, RZ = 0.30;
   for (const s of [1, -1]) roller([s * 0.03, RY, RZ], [s * 0.26, RY, RZ], 0.05, M.pad, g);
   rod([-0.26, RY, RZ], [0.26, RY, RZ], 0.014, M.steel, g, 8);
   beam([0, RY, RZ], [0, RY + 0.06, CZ], 0.045, M.frame, g);
@@ -139,7 +141,7 @@ export function latPulldown() {
   update(0);
   return {
     group: g, update, P,
-    anchors: t => { const h = lerp3(G0, G1, t); return { handL: [GX, h[1], h[2]], handR: [-GX, h[1], h[2]], footL: [0.12, 0, 0.44], footR: [-0.12, 0, 0.44] }; },
+    anchors: t => { const h = lerp3(G0, G1, t); return { handL: [GX, h[1], h[2]], handR: [-GX, h[1], h[2]], footL: [0.12, 0, dim.thigh - 0.01], footR: [-0.12, 0, dim.thigh - 0.01] }; },
   };
 }
 

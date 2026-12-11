@@ -1,0 +1,34 @@
+{
+ "groups": [
+  "pecs",
+  "deltFront",
+  "deltMid",
+  "deltRear",
+  "biceps",
+  "triceps",
+  "forearms",
+  "traps",
+  "lats",
+  "rhomboids",
+  "erectors",
+  "abs",
+  "obliques",
+  "gluteMax",
+  "gluteMed",
+  "quads",
+  "hams",
+  "adductors",
+  "calves"
+ ],
+ "mask": {
+  "file": "muscles.png",
+  "r": "id of superficial group (0 none, 1..n in groups order)",
+  "g": "coverage 0..255",
+  "b": "high nibble: rhomboids coverage 0..15, low nibble: erectors coverage 0..15"
+ },
+ "height": 1.84,
+ "triangles": 107528,
+ "vertices": 53826,
+ "sources": "MakeHuman/MPFB (CC0), Z-Anatomy (CC BY-SA 4.0), BodyParts3D (CC BY 4.0)",
+ "license": "CC BY-SA 4.0"
+}

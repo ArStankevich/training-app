@@ -13,7 +13,7 @@ export const EXERCISES = {
   lp: {
     title: 'Жим ногами',
     machine: legPress,
-    muscles: { lo: ['quads', 'glutes'], hi: ['quads', 'gluteMax'] },
+    muscles: { lo: ['quads', 'glutes'], hi: ['quads', 'gluteMax'] }, // уровень real берёт список hi
     frame: { c: [0, 0.64, 0.2], size: [0.9, 1.2, 1.8] },
     views: { side: [-1, 0.16, 0.12], front: [-0.9, 0.55, 0.4], top: [-0.02, 1, 0.12] },
     // t=0 — ноги выпрямлены, t=1 — низ (колено ~90°)

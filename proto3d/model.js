@@ -1,5 +1,5 @@
 /* Процедурная 3D-модель человека: скелет из суставов, позы в градусах, подсветка мышц.
-   Два уровня детализации: 'lo' (манекен) и 'hi' (отдельные мышцы). Без личных данных. */
+   Уровни детализации: 'lo' (манекен), 'hi' (отдельные мышцы) и 'real' (тело с ригом из assets/body.glb, см. real.js). Без личных данных. */
 import * as THREE from 'three';
 
 const D = Math.PI / 180;
@@ -27,6 +27,8 @@ export const DIM = {
   clav: [0.025, 0.215, 0.02], shoulder: [0.175, -0.005, -0.02], upperArm: 0.30, forearm: 0.265,
   hip: [0.092, -0.03, 0], thigh: 0.45, shin: 0.42, sole: 0.078,
   grip: [-0.03, -0.074, 0], // центр хвата относительно запястья (левая рука)
+  shoulderY: 0.515,         // плечевой сустав над тазом
+  back: 0.15, seat: 0.125, thighTop: 0.057, // до подушек: спина за линией таза, сиденье под тазом, валик над бедром
 };
 
 /* ---------- геометрия: «лофт» из сечений-суперэллипсов ---------- */
@@ -257,7 +259,6 @@ const MUSCLES = {
 
 /* ---------- позы ---------- */
 export const REST = {
-  root: { pos: [0, DIM.pelvisY, 0], rot: [0, 0, 0] },
   shoulderL: [0, 7, 0], shoulderR: [0, 7, 0], elbowL: 8, elbowR: 8, gripL: 0.3, gripR: 0.3,
 };
 /* Линейная смесь двух поз (числа, массивы, вложенные объекты) */
@@ -279,7 +280,21 @@ export class Human {
     this.matBase = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
     this.matHi = {}; this.baseMeshes = []; this.hiMeshes = [];
     this.hi = null; // строится при первом включении детального уровня
-    this._bones(); this._body(); this.setPose(REST); this._paint();
+    this.real = null; // реалистичное тело — загружается по требованию (loadReal)
+    this._bones(); this._body();
+    this.proto = { J: this.joints, dim: DIM, grip: (S, s, g) => { const h = this.hands[S]; h.f1.rotation.z = -s * g * 80 * D; h.f2.rotation.z = -s * g * 95 * D; h.th.rotation.set(-40 * D, 0, -s * g * 45 * D); } };
+    this.setPose(REST); this._paint();
+  }
+  get rig() { return this.detail === 'real' && this.real ? this.real : this.proto; }
+  get dim() { return this.rig.dim; }
+
+  /* Загрузка реалистичного тела (один раз). После неё доступен setDetail('real') */
+  async loadReal(base) {
+    if (!this.real) {
+      this._loading ??= import('./real.js').then(m => m.loadReal(base));
+      this.real = await this._loading; this.real.group.visible = false; this.group.add(this.real.group);
+    }
+    return this.real;
   }
 
   _bones() {
@@ -352,12 +367,15 @@ export class Human {
     }
   }
 
-  /* 'lo' — манекен, 'hi' — отдельные мышцы */
+  /* 'lo' — манекен, 'hi' — отдельные мышцы, 'real' — реалистичное тело (после loadReal) */
   setDetail(d) {
-    this.detail = d === 'hi' ? 'hi' : 'lo';
+    this.detail = d === 'real' && this.real ? 'real' : d === 'hi' ? 'hi' : 'lo';
+    const real = this.detail === 'real';
     if (this.detail === 'hi' && !this.hi) this._buildHi();
     if (this.hi) for (const m of this.hi) m.visible = this.detail === 'hi';
-    this._paint();
+    for (const m of this.baseMeshes) m.visible = !real;
+    if (this.real) this.real.group.visible = this.real.mesh.visible = real;
+    this._paint(); if (this.pose) this.setPose(this.pose);
   }
 
   /* groups: массив имён (детальных и/или простых) либо {lo:[...], hi:[...]} */
@@ -370,6 +388,8 @@ export class Human {
     const src = Array.isArray(hl) ? { lo: hl, hi: hl } : hl;
     for (const g of src.lo || []) { if (GROUPS_LO.includes(g)) lo.add(g); else if (Array.isArray(hl) && HI_TO_LO[g]) lo.add(HI_TO_LO[g]); }
     for (const g of src.hi || []) if (g in HI_TO_LO) hi.add(g);
+    if (this.real) this.real.highlight(this.detail === 'real' ? [...hi] : []);
+    if (this.detail === 'real') return;
     const isHi = this.detail === 'hi', base = new THREE.Color(isHi ? COLORS.under : COLORS.skin), red = new THREE.Color(COLORS.red), c = new THREE.Color();
     for (const m of this.baseMeshes) {
       const col = m.geometry.attributes.color, w = m.geometry.userData.w, act = !isHi && w ? Object.keys(w).filter(k => lo.has(k)) : [];
@@ -390,9 +410,13 @@ export class Human {
      clav:[подъём, вперёд]; wrist:[сгибание, отведение]; grip: 0..1;
      ik:{handL|handR|footL|footR:{pos, pole?, rot?}} — цель в координатах group */
   setPose(p) {
-    const J = this.joints, r = p.root || {}, rp = r.pos || REST.root.pos, rr = r.rot || Z3;
+    this.pose = p;
+    const R = this.rig, J = R.J, d = R.dim, r = p.root || {}, rp = r.pos || [0, d.pelvisY, 0], rr = r.rot || Z3;
     J.pelvis.position.set(rp[0], rp[1], rp[2]); J.pelvis.rotation.set(rr[0] * D, rr[1] * D, rr[2] * D);
-    for (const n of ['spine', 'chest', 'neck', 'head']) { const a = A3(p[n]); J[n].rotation.set(a[0] * D, a[2] * D, -a[1] * D); }
+    for (const n of ['spine', 'chest', 'neck', 'head']) {
+      const a = A3(p[n]), k = n === 'chest' && J.chest2 ? 0.5 : 1; J[n].rotation.set(a[0] * k * D, a[2] * k * D, -a[1] * k * D);
+      if (k < 1) J.chest2.rotation.copy(J.chest.rotation);
+    }
     for (const [S, s] of [['L', 1], ['R', -1]]) {
       let a = A3(p['clav' + S]); J['clav' + S].rotation.set(0, -s * a[1] * D, s * a[0] * D);
       a = A3(p['shoulder' + S]); J['shoulder' + S].rotation.set(-a[0] * D, s * a[2] * D, s * a[1] * D);
@@ -401,19 +425,19 @@ export class Human {
       a = A3(p['hip' + S]); J['hip' + S].rotation.set(-a[0] * D, s * a[2] * D, s * a[1] * D);
       a = A3(p['knee' + S]); J['knee' + S].rotation.set(a[0] * D, 0, 0);
       a = A3(p['ankle' + S]); J['ankle' + S].rotation.set(-a[0] * D, s * a[2] * D, s * a[1] * D);
-      const g = p['grip' + S] ?? 0.3, h = this.hands[S];
-      h.f1.rotation.z = -s * g * 80 * D; h.f2.rotation.z = -s * g * 95 * D; h.th.rotation.set(-40 * D, 0, -s * g * 45 * D);
+      R.grip(S, s, p['grip' + S] ?? 0.3);
     }
     this.ikFlex = {}; // углы сгиба локтей/коленей после IK, град.
     if (p.ik) {
       this.group.updateMatrixWorld(true);
       for (const [S, s] of [['L', 1], ['R', -1]]) {
         const h = p.ik['hand' + S], f = p.ik['foot' + S];
-        if (h) this.ikFlex['elbow' + S] = this._ik(J['shoulder' + S], J['elbow' + S], J['wrist' + S], DIM.upperArm, DIM.forearm, 1, h,
-          new V3(DIM.grip[0] * s, DIM.grip[1], DIM.grip[2]), -DIM.grip[1], [0, -0.3, -1]);
-        if (f) this.ikFlex['knee' + S] = this._ik(J['hip' + S], J['knee' + S], J['ankle' + S], DIM.thigh, DIM.shin, -1, f, new V3(0, -DIM.sole, 0), 0, [0, 0, 1]);
+        if (h) this.ikFlex['elbow' + S] = this._ik(J['shoulder' + S], J['elbow' + S], J['wrist' + S], d.upperArm, d.forearm, 1, h,
+          new V3(d.grip[0] * s, d.grip[1], d.grip[2]), -d.grip[1], [0, -0.3, -1]);
+        if (f) this.ikFlex['knee' + S] = this._ik(J['hip' + S], J['knee' + S], J['ankle' + S], d.thigh, d.shin, -1, f, new V3(0, -d.sole, 0), 0, [0, 0, 1]);
       }
     }
+    R.post?.(p);
   }
 
   /* Двухзвенная IK. bend: +1 рука (сгиб вперёд), -1 нога. off — точка хвата/подошвы в системе кисти/стопы */
@@ -441,10 +465,10 @@ export class Human {
   }
 
   triangles() {
-    let n = 0; this.group.traverse(o => { if (o.isMesh && o.visible) n += o.geometry.index.count / 3; }); return n;
+    let n = 0; this.group.traverse(o => { if (o.isMesh && o.visible && o.parent.visible) n += o.geometry.index.count / 3; }); return n;
   }
   dispose() {
     this.group.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
-    this.matBase.dispose(); for (const g in this.matHi) this.matHi[g].dispose();
+    this.matBase.dispose(); for (const g in this.matHi) this.matHi[g].dispose(); this.real?.dispose();
   }
 }
