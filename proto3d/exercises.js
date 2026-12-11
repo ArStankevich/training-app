@@ -270,4 +270,18 @@ export const EXERCISES = {
       return [REST, { ...REST, shoulderL: [10, 28, 0], shoulderR: [10, 28, 0], elbowL: 25, elbowR: 25 }];
     },
   },
+  // атлас (режим «Атлас»): анатомическая стойка — руки чуть отведены, ладони вперёд, видны внутренняя сторона рук и бока
+  atlas: {
+    title: 'Атлас', hidden: true,
+    machine: noMachine,
+    muscles: { lo: [], hi: [] },
+    frame: { c: [0, 0.93, 0], size: [0.9, 1.9, 0.45] },
+    views: { front: [0, 0.06, 1] },
+    poses() {
+      const p = { ...REST, shoulderL: ATLAS_ARM, shoulderR: ATLAS_ARM, elbowL: 6, elbowR: 6, wristL: [0, 0, 75], wristR: [0, 0, 75],
+        hipL: [0, 3, 0], hipR: [0, 3, 0], gripL: 0.12, gripR: 0.12, neck: [0], head: [0] };
+      return () => p;
+    },
+  },
 };
+const ATLAS_ARM = [0, 22, 15];   // отведение 22°, наружная ротация 15°

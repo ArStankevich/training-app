@@ -419,7 +419,7 @@ export class Human {
 
   /* Поза: углы в градусах. root:{pos,rot}; spine/chest/neck/head:[наклон вперёд, вбок, поворот];
      shoulder/hip:[сгибание, отведение, ротация]; elbow/knee: сгибание; ankle:[тыльное сгибание];
-     clav:[подъём, вперёд]; wrist:[сгибание, отведение]; grip: 0..1;
+     clav:[подъём, вперёд]; wrist:[сгибание, отведение, супинация (ладонь вперёд)]; grip: 0..1;
      ik:{handL|handR|footL|footR:{pos, pole?, rot?}} — цель в координатах group */
   setPose(p, R = this.rig) {   // R — другой риг (калибровка длин мышц), текущая поза при этом не запоминается
     if (R === this.rig) this.pose = p;
@@ -433,7 +433,7 @@ export class Human {
       let a = A3(p['clav' + S]); J['clav' + S].rotation.set(0, -s * a[1] * D, s * a[0] * D);
       a = A3(p['shoulder' + S]); J['shoulder' + S].rotation.set(-a[0] * D, s * a[2] * D, s * a[1] * D);
       a = A3(p['elbow' + S]); J['elbow' + S].rotation.set(-a[0] * D, -s * a[1] * D, 0);
-      a = A3(p['wrist' + S]); J['wrist' + S].rotation.set(-a[1] * D, 0, -s * a[0] * D);
+      a = A3(p['wrist' + S]); J['wrist' + S].rotation.set(-a[1] * D, s * a[2] * D, -s * a[0] * D);
       a = A3(p['hip' + S]); J['hip' + S].rotation.set(-a[0] * D, s * a[2] * D, s * a[1] * D);
       a = A3(p['knee' + S]); J['knee' + S].rotation.set(a[0] * D, 0, 0);
       a = A3(p['ankle' + S]); J['ankle' + S].rotation.set(-a[0] * D, s * a[2] * D, s * a[1] * D);

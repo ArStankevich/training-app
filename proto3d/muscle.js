@@ -4,7 +4,7 @@
    для каждой мышцы задана ось, полосы идут веером вокруг неё. Источники и лицензии — assets/CREDITS.md.
    Длина мышцы (начало—прикрепление) считается на CPU по нескольким точкам на мышце (см. measure) и меняет вид работающих мышц:
    короче — насыщенно-красная, чуть толще, полосы чаще; длиннее — бледно-розовая, тоньше, полосы реже.
-   Касание: id мышцы читается из маленькой картинки, отрисованной вокруг точки касания (GPU-пикинг). */
+   Касание: id мышцы и глубина читаются из маленькой картинки, отрисованной вокруг точки касания (GPU-пикинг). */
 import * as THREE from 'three';
 import { buildRig } from './real.js';
 
@@ -131,8 +131,14 @@ export async function loadMuscle(base = './assets/', lod = 'std') {
     if (posed) { root.updateMatrixWorld(true); len.update(dt); for (let i = 0; i < rows.length; i++) tab[(2 * TW + i) * 4 + 3] = len.ratio[i]; tex.needsUpdate = true; }
     else len.decay(dt);
   };
-  const pick = (renderer, scene, camera, x, y, w, h) => picker.pick(renderer, scene, camera, x, y, w, h);
-  return { group: root, mesh, J, B, dim, grip, post, highlight, select, track, pick, len, meta, lod, info, uniforms: uni,
+  const pick = (renderer, scene, camera, x, y, w, h, out) => picker.pick(renderer, scene, camera, x, y, w, h, out);
+  // центр мышцы в текущей позе: среднее точек её срезов (обновляются в track); null — нет точек
+  const centre = (row, out) => {
+    const K = len.K, pt = len.pt; let n = 0; out.set(0, 0, 0);
+    for (let e = 0; e < K; e++) { const k = (row * K + e) * 3; if (pt[k] || pt[k + 1] || pt[k + 2]) { out.x += pt[k]; out.y += pt[k + 1]; out.z += pt[k + 2]; n++; } }
+    return n ? out.multiplyScalar(1 / n) : null;
+  };
+  return { group: root, mesh, J, B, dim, grip, post, highlight, select, track, pick, centre, len, meta, lod, info, uniforms: uni,
     calibrate() { root.updateMatrixWorld(true); len.calibrate(); for (let i = 0; i < rows.length; i++) tab[(2 * TW + i) * 4 + 3] = 1; tex.needsUpdate = true; },
     dispose() { src.geometry.dispose(); mat.dispose(); tex.dispose(); } };
 }
@@ -314,20 +320,24 @@ function measure(geo, rows, q, bones, inv) {
   };
 }
 
-/* GPU-пикинг: мышцы рисуются плоским цветом с номером строки в маленькую текстуру вокруг точки касания.
-   Тренажёр и прочие объекты без атрибута _mus дают 0 («ничего») и честно заслоняют мышцы. */
+/* GPU-пикинг: мышцы рисуются плоским цветом с номером строки (R) и глубиной (G, B: 16 бит, линейно до FAR м) в маленькую
+   текстуру вокруг точки касания; A — «что-то есть». Тренажёр и прочие объекты без атрибута _mus дают 0 («ничего») и честно
+   заслоняют мышцы. out (Vector4, необязательно) — точка поверхности под пальцем в мировых координатах, w = 1 (или 0 — пусто) */
 const picker = (() => {
-  const PW = 25, R = PW >> 1, buf = new Uint8Array(PW * PW * 4), cc = new THREE.Color();
+  const PW = 25, R = PW >> 1, FAR = 20, buf = new Uint8Array(PW * PW * 4), cc = new THREE.Color();
   let rt = null, mat = null;
   return {
-    pick(renderer, scene, camera, x, y, w, h) {
+    pick(renderer, scene, camera, x, y, w, h, out) {
       rt ??= new THREE.WebGLRenderTarget(PW, PW, { depthBuffer: true });
       if (!mat) {
         mat = new THREE.MeshBasicMaterial();
         mat.onBeforeCompile = sh => {
-          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 _mus; varying float vId;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvId = _mus.x;');
-          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vId;')
-            .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n\tgl_FragColor = vec4( floor( vId + 0.5 ) / 255., 1., 0., 1. );');
+          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 _mus; varying float vId, vDep;').replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvId = _mus.x;')
+            .replace('#include <project_vertex>', '#include <project_vertex>\n\tvDep = - mvPosition.z;');
+          sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vId, vDep;')
+            .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+\tfloat dq = floor( clamp( vDep / ${FAR}., 0., 1. ) * 65535. );
+\tgl_FragColor = vec4( floor( vId + 0.5 ) / 255., floor( dq / 256. ) / 255., mod( dq, 256. ) / 255., 1. );`);
         };
         mat.customProgramCacheKey = () => 'proto3d-pick';
       }
@@ -336,12 +346,22 @@ const picker = (() => {
       scene.overrideMaterial = mat; renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, camera);
       renderer.readRenderTargetPixels(rt, 0, 0, PW, PW, buf);
       scene.overrideMaterial = om; renderer.setRenderTarget(prt); renderer.setClearColor(cc, pa); camera.clearViewOffset();
-      // в центре — то, что под пальцем; если там пусто — ближайшая мышца в радиусе R (строки текстуры снизу вверх)
+      // в центре — то, что под пальцем; если там пусто — ближайшая мышца (и ближайшая поверхность) в радиусе R (строки текстуры снизу вверх)
       const at = (i, j) => (((PW - 1 - j) * PW + i) * 4), c = at(R, R);
-      if (buf[c + 1]) return buf[c] >= 2 ? buf[c] : -1;
-      let best = -1, bd = 1e9;
-      for (let j = 0; j < PW; j++) for (let i = 0; i < PW; i++) {
-        const o = at(i, j), d = (i - R) ** 2 + (j - R) ** 2; if (buf[o + 1] && buf[o] >= 2 && d < bd && d <= R * R) { bd = d; best = buf[o]; }
+      let best = -1, bd = 1e9, pi = -1, pj = -1, pd = 1e9;
+      if (buf[c + 3]) { best = buf[c] >= 2 ? buf[c] : -1; pi = pj = R; }
+      else for (let j = 0; j < PW; j++) for (let i = 0; i < PW; i++) {
+        const o = at(i, j), d = (i - R) ** 2 + (j - R) ** 2; if (!buf[o + 3] || d > R * R) continue;
+        if (buf[o] >= 2 && d < bd) { bd = d; best = buf[o]; }
+        if (d < pd) { pd = d; pi = i; pj = j; }
+      }
+      if (out) {
+        if (pi < 0) out.w = 0;
+        else {   // луч через пиксель, глубина — из текстуры (камера без смещения кадра)
+          const o = at(pi, pj), dep = (buf[o + 1] * 256 + buf[o + 2]) / 65535 * FAR, tv = Math.tan(camera.fov * Math.PI / 360) / camera.zoom;
+          const nx = (x - R + pi + 0.5) / w * 2 - 1, ny = 1 - (y - R + pj + 0.5) / h * 2;
+          out.set(nx * tv * camera.aspect * dep, ny * tv * dep, -dep, 1).applyMatrix4(camera.matrixWorld);
+        }
       }
       return best;
     },
