@@ -48,6 +48,7 @@ RULES = [
 SKIP_MUSCLE = re.compile(r'Fascia lata|Iliotibial tract|Platysma|Inguinal ligament')
 SKIP_SKIN = re.compile(r'Hairs|Eyelashes|Urogenital|Nail plate|Perionyx|Anal region')
 T0 = time.time()
+LIB_ONLY = bool(globals().get('LIB_ONLY'))
 def log(*a): print('[build %6.1fs]' % (time.time() - T0), *a, flush=True)
 
 # ------------------------------------------------------------------ numpy helpers
@@ -152,7 +153,7 @@ def both_sides(d):
     return out
 
 # ================================================================== 1. тело MakeHuman
-def build_body():
+def build_body(levels=1):
     bpy.ops.preferences.addon_enable(module=MPFB)
     hs = __import__(MPFB + '.services.humanservice', fromlist=['HumanService']).HumanService
     ts = __import__(MPFB + '.services.targetservice', fromlist=['TargetService']).TargetService
@@ -174,8 +175,9 @@ def build_body():
     for g in list(body.vertex_groups):
         if g.name not in bones: body.vertex_groups.remove(g)
     for p in me.polygons: p.use_smooth = True
-    sd = body.modifiers.new('sd', 'SUBSURF'); sd.levels = 1
-    activate(body); bpy.ops.object.modifier_move_to_index(modifier='sd', index=0); bpy.ops.object.modifier_apply(modifier='sd')
+    if levels:
+        sd = body.modifiers.new('sd', 'SUBSURF'); sd.levels = levels
+        activate(body); bpy.ops.object.modifier_move_to_index(modifier='sd', index=0); bpy.ops.object.modifier_apply(modifier='sd')
     co, _ = mesh_np(body.data); s = HEIGHT / co[:, 2].max()
     rig.scale = (s, s, s); bpy.context.view_layer.update()
     for o in (rig, body): o.select_set(True)
@@ -196,7 +198,9 @@ def load_atlas():
     with bpy.data.libraries.load(ATLAS) as (src, dst): dst.objects = list(src.objects)
     A = {'muscle': {}, 'bone': {}, 'skin': {}}
     for o in dst.objects:
-        k = o['kind']; co, tri = mesh_np(o.data)
+        k = o['kind']
+        if k not in A: continue   # вид extra нужен только 04_build_muscles.py
+        co, tri = mesh_np(o.data)
         if k == 'muscle' and SKIP_MUSCLE.search(o.name): continue
         if k == 'skin' and SKIP_SKIN.search(o.name): continue
         A[k][o.name] = (co, tri)
@@ -397,7 +401,8 @@ def rasterize(uv, R):
         yy, xx = gy[m], gx[m]; tid[yy, xx] = i; bary[yy, xx, 0] = w0[m]; bary[yy, xx, 1] = w1[m]; bary[yy, xx, 2] = w2[m]
     return tid, bary
 
-# ================================================================== сборка
+# ================================================================== сборка (04_build_muscles.py берёт из этого файла только функции выше)
+if LIB_ONLY: raise StopIteration
 BODY, RIG, EYES = build_body()
 if STOP == 'body': sys.exit()
 ATL = load_atlas(); JA = atlas_joints(ATL); JB = body_joints(RIG); JP = pose_to_atlas(RIG, JA, JB)

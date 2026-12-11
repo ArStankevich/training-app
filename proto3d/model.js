@@ -1,5 +1,6 @@
 /* Процедурная 3D-модель человека: скелет из суставов, позы в градусах, подсветка мышц.
-   Уровни детализации: 'lo' (манекен), 'hi' (отдельные мышцы) и 'real' (тело с ригом из assets/body.glb, см. real.js). Без личных данных. */
+   Уровни детализации: 'lo' (манекен), 'hi' (отдельные мышцы), 'real' (тело с ригом из assets/body.glb, см. real.js)
+   и 'muscle' (экорше: мышцы, сухожилия и кости из assets/muscles*.glb, см. muscle.js). Без личных данных. */
 import * as THREE from 'three';
 
 const D = Math.PI / 180;
@@ -281,11 +282,12 @@ export class Human {
     this.matHi = {}; this.baseMeshes = []; this.hiMeshes = [];
     this.hi = null; // строится при первом включении детального уровня
     this.real = null; // реалистичное тело — загружается по требованию (loadReal)
+    this.muscle = null; // экорше — загружается по требованию (loadMuscle)
     this._bones(); this._body();
     this.proto = { J: this.joints, dim: DIM, grip: (S, s, g) => { const h = this.hands[S]; h.f1.rotation.z = -s * g * 80 * D; h.f2.rotation.z = -s * g * 95 * D; h.th.rotation.set(-40 * D, 0, -s * g * 45 * D); } };
     this.setPose(REST); this._paint();
   }
-  get rig() { return this.detail === 'real' && this.real ? this.real : this.proto; }
+  get rig() { return this[this.detail]?.mesh ? this[this.detail] : this.proto; }
   get dim() { return this.rig.dim; }
 
   /* Загрузка реалистичного тела (один раз). После неё доступен setDetail('real') */
@@ -295,6 +297,16 @@ export class Human {
       this.real = await this._loading; this.real.group.visible = false; this.group.add(this.real.group);
     }
     return this.real;
+  }
+  /* Загрузка экорше; lod: 'std' | 'hi'. В памяти держится один вариант */
+  async loadMuscle(base, lod = 'std') {
+    if (this.muscle && this.muscle.lod !== lod) { this.group.remove(this.muscle.group); this.muscle.dispose(); this.muscle = this._loadingM = null; if (this.detail === 'muscle') this.setDetail('hi'); }
+    if (!this.muscle) {
+      const job = this._loadingM?.lod === lod ? this._loadingM : this._loadingM = Object.assign(import('./muscle.js').then(m => m.loadMuscle(base, lod)), { lod });
+      const rig = await job; if (this._loadingM !== job) return null;      // пока грузилось, выбрали другой вариант
+      if (!this.muscle) { this.muscle = rig; rig.group.visible = false; this.group.add(rig.group); }
+    }
+    return this.muscle;
   }
 
   _bones() {
@@ -367,14 +379,14 @@ export class Human {
     }
   }
 
-  /* 'lo' — манекен, 'hi' — отдельные мышцы, 'real' — реалистичное тело (после loadReal) */
+  /* 'lo' — манекен, 'hi' — отдельные мышцы, 'real' — реалистичное тело (после loadReal), 'muscle' — экорше (после loadMuscle) */
   setDetail(d) {
-    this.detail = d === 'real' && this.real ? 'real' : d === 'hi' ? 'hi' : 'lo';
-    const real = this.detail === 'real';
+    this.detail = (d === 'real' || d === 'muscle') && this[d] ? d : d === 'hi' ? 'hi' : 'lo';
+    const real = this.detail === 'real' || this.detail === 'muscle';
     if (this.detail === 'hi' && !this.hi) this._buildHi();
     if (this.hi) for (const m of this.hi) m.visible = this.detail === 'hi';
     for (const m of this.baseMeshes) m.visible = !real;
-    if (this.real) this.real.group.visible = this.real.mesh.visible = real;
+    for (const k of ['real', 'muscle']) if (this[k]) this[k].group.visible = this[k].mesh.visible = this.detail === k;
     this._paint(); if (this.pose) this.setPose(this.pose);
   }
 
@@ -388,8 +400,8 @@ export class Human {
     const src = Array.isArray(hl) ? { lo: hl, hi: hl } : hl;
     for (const g of src.lo || []) { if (GROUPS_LO.includes(g)) lo.add(g); else if (Array.isArray(hl) && HI_TO_LO[g]) lo.add(HI_TO_LO[g]); }
     for (const g of src.hi || []) if (g in HI_TO_LO) hi.add(g);
-    if (this.real) this.real.highlight(this.detail === 'real' ? [...hi] : []);
-    if (this.detail === 'real') return;
+    for (const k of ['real', 'muscle']) if (this[k]) this[k].highlight(this.detail === k ? [...hi] : []);
+    if (this.detail === 'real' || this.detail === 'muscle') return;
     const isHi = this.detail === 'hi', base = new THREE.Color(isHi ? COLORS.under : COLORS.skin), red = new THREE.Color(COLORS.red), c = new THREE.Color();
     for (const m of this.baseMeshes) {
       const col = m.geometry.attributes.color, w = m.geometry.userData.w, act = !isHi && w ? Object.keys(w).filter(k => lo.has(k)) : [];
@@ -469,6 +481,6 @@ export class Human {
   }
   dispose() {
     this.group.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
-    this.matBase.dispose(); for (const g in this.matHi) this.matHi[g].dispose(); this.real?.dispose();
+    this.matBase.dispose(); for (const g in this.matHi) this.matHi[g].dispose(); this.real?.dispose(); this.muscle?.dispose();
   }
 }

@@ -1,4 +1,5 @@
-/* Демо: 3D-модель на тренажёре. Параметры URL: ex=lp|pd|st, detail=lo|hi|real, view=side|front|top|back, t=0..1, paused=1, bench=1, hl=группы через запятую */
+/* Демо: 3D-модель на тренажёре. Параметры URL: ex=lp|pd|st, detail=muscle|lo|hi|real (по умолчанию muscle), lod=std|hi (вариант уровня «Мышцы»),
+   view=side|front|top|back, t=0..1, paused=1, bench=1, hl=группы через запятую */
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { Human, lerpPose } from './model.js';
@@ -8,7 +9,8 @@ const $ = s => document.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const state = {
   ex: qs.get('ex') in EXERCISES ? qs.get('ex') : 'lp',
-  detail: ['hi', 'real'].includes(qs.get('detail')) ? qs.get('detail') : 'lo',
+  detail: ['lo', 'hi', 'real', 'muscle'].includes(qs.get('detail')) ? qs.get('detail') : 'muscle',
+  lod: qs.get('lod') === 'hi' ? 'hi' : 'std',
   view: ['side', 'front', 'top', 'back', 'q'].includes(qs.get('view')) ? qs.get('view') : 'side',
   paused: qs.get('paused') === '1',
   t: qs.has('t') ? Math.min(1, Math.max(0, +qs.get('t') || 0)) : null,
@@ -48,7 +50,7 @@ const HL = qs.get('hl') ? qs.get('hl').split(',') : null; // отладка: п�
 const muscles = def => HL ? { lo: HL, hi: HL } : def.muscles;
 // тренажёр строится под пропорции модели: у процедурной и реалистичной они немного разные
 function setExercise(id, keepView) {
-  state.ex = id; const def = EXERCISES[id], key = id + (human.dim.real ? ':real' : '');
+  state.ex = id; const def = EXERCISES[id], key = id + (human.dim.muscle ? ':muscle' : human.dim.real ? ':real' : '');
   if (!built[key]) { const m = def.machine(human.dim); built[key] = { m, poses: def.poses(m) }; scene.add(m.group); }
   for (const k in built) built[k].m.group.visible = k === key;
   cur = { def, ...built[key] };
@@ -64,14 +66,15 @@ function legend() {
 let loadSeq = 0;
 async function setDetail(d) {
   const seq = ++loadSeq; state.detail = d; sync();
-  if (d === 'real' && !human.real) {             // тело ~несколько МБ — грузим при первом выборе
+  const heavy = d === 'real' || d === 'muscle';
+  if (heavy && (d === 'real' ? !human.real : human.muscle?.lod !== state.lod)) {   // модель — несколько МБ, грузим при первом выборе
     $('#loading').hidden = false;
-    try { await human.loadReal('./assets/'); }
+    try { await (d === 'real' ? human.loadReal('./assets/') : human.loadMuscle('./assets/', state.lod)); }
     catch (e) { console.error(e); $('#loading').textContent = 'Не удалось загрузить модель'; setTimeout(() => { $('#loading').hidden = true; $('#loading').textContent = 'Загрузка модели…'; }, 2500); if (seq === loadSeq) setDetail('hi'); return; }
     $('#loading').hidden = true;
     if (seq !== loadSeq) return;                 // пока грузилось, выбрали другой уровень
   }
-  human.setDetail(d); $('#credits').hidden = d !== 'real';
+  human.setDetail(d); $('#credits').hidden = !heavy; $('#lod').hidden = d !== 'muscle';
   if (cur) setExercise(state.ex, true);
   sync(); dirty = true;
 }
@@ -99,12 +102,14 @@ function sync() {
   for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === state.view);
   $('#pause').textContent = state.paused ? '▶ Пуск' : '❚❚ Пауза';
   $('#pause').setAttribute('aria-pressed', state.paused);
+  $('#lod').textContent = state.lod === 'hi' ? 'Детализация: высокая' : 'Детализация: стандарт'; $('#lod').setAttribute('aria-pressed', state.lod === 'hi');
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.ex) setExercise(b.dataset.ex);
   else if (b.dataset.detail) setDetail(b.dataset.detail);
   else if (b.dataset.view) setView(b.dataset.view);
+  else if (b.id === 'lod') { state.lod = state.lod === 'hi' ? 'std' : 'hi'; setDetail('muscle'); }
   else if (b.id === 'pause') { state.paused = !state.paused; state.t = null; last = 0; sync(); }
 });
 controls.addEventListener('change', () => { dirty = true; });
@@ -153,14 +158,14 @@ function start() { if (!raf && !document.hidden) { last = 0; raf = requestAnimat
 function stop() { cancelAnimationFrame(raf); raf = 0; }
 document.addEventListener('visibilitychange', () => document.hidden ? stop() : start());
 
-const want = state.detail; state.detail = want === 'real' ? 'lo' : want;
+const want = state.detail, heavy = want === 'real' || want === 'muscle'; state.detail = heavy ? 'lo' : want;
 human.setDetail(state.detail);
 resize(); setExercise(state.ex);
-if (want === 'real') { apply(state.t ?? 0); controls.update(); renderer.render(scene, camera); await setDetail('real'); }
+if (heavy) { apply(state.t ?? 0); controls.update(); renderer.render(scene, camera); await setDetail(want); }
 apply(state.t ?? 0); controls.update();
 sun.position.copy(camera.position).add(new THREE.Vector3(1.5, 4, 1)); sun.target.position.copy(controls.target);
 renderer.render(scene, camera);
-const info = { detail: human.detail, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, human: human.triangles(), flex: human.ikFlex };
+const info = { detail: human.detail, lod: human.detail === 'muscle' ? human.muscle.lod : undefined, tris: renderer.info.render.triangles, calls: renderer.info.render.calls, human: human.triangles(), flex: human.ikFlex };
 if (qs.get('bench') === '1') {           // грубая оценка: мс на кадр с gl.finish()
   const gl = renderer.getContext(), N = 40, t0 = performance.now();
   for (let i = 0; i < N; i++) { apply(phase(i / N * CYCLE)); renderer.render(scene, camera); gl.finish(); }

@@ -18,11 +18,9 @@ async function loadMask(url) {
 // угол скручивания вокруг локальной оси Y (разложение «качание × скручивание»)
 const twistY = q => { let a = 2 * Math.atan2(q.y, q.w); if (a > Math.PI) a -= 2 * Math.PI; if (a < -Math.PI) a += 2 * Math.PI; return a; };
 
-export async function loadReal(base = './assets/') {
-  const { GLTFLoader } = await import('./vendor/GLTFLoader.js');
-  const [gltf, mask, meta] = await Promise.all([
-    new GLTFLoader().loadAsync(base + 'body.glb'), loadMask(base + 'muscles.png'), fetch(base + 'body.json').then(r => r.json()),
-  ]);
+/* Скелет из GLB → канонический риг прототипа. Общий для уровней «Реалистичный» (real.js) и «Мышцы» (muscle.js).
+   Возвращает { src — сетка из файла, root, bones, inv — обратные матрицы привязки, B, J, dim, grip, post } */
+export function buildRig(gltf) {
   let src = null; gltf.scene.traverse(o => { if (o.isSkinnedMesh) src = o; });
   gltf.scene.updateMatrixWorld(true);
 
@@ -84,6 +82,15 @@ export async function loadReal(base = './assets/') {
       a = twistY(J['hip' + S].quaternion); B['thigh_tw0' + x].quaternion.setFromAxisAngle(YAX, -a);
     }
   };
+  return { src, root, bones, inv, B, J, dim, grip, post };
+}
+
+export async function loadReal(base = './assets/') {
+  const { GLTFLoader } = await import('./vendor/GLTFLoader.js');
+  const [gltf, mask, meta] = await Promise.all([
+    new GLTFLoader().loadAsync(base + 'body.glb'), loadMask(base + 'muscles.png'), fetch(base + 'body.json').then(r => r.json()),
+  ]);
+  const { src, root, bones, inv, B, J, dim, grip, post } = buildRig(gltf);
 
   /* материал: кожа из файла + подсветка по маске */
   const W = mask.width, H = mask.height, hlData = new Uint8Array(W * H);

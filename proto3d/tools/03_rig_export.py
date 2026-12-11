@@ -108,6 +108,7 @@ def canonical_pose():
     d['thigh_l'] = shortest_arc(J['knee'] - J['hip'], DOWN); d['calf_l'] = shortest_arc(J['ankle'] - J['knee'], DOWN); d['foot_l'] = np.eye(3)
     pose_deltas(RIG, both_sides(d))
 
+if LIB_ONLY: raise StopIteration   # 04_build_muscles.py берёт только функции
 MAT = make_material(os.path.join(DBG, 'color.png'), os.path.join(DBG, 'normal.png'))
 BODY.data.materials.clear(); BODY.data.materials.append(MAT)
 add_eyes(); add_twist_bones()
